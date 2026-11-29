@@ -251,7 +251,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-11-27.3';
+const APP_VERSION = '2026-11-29.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -301,7 +301,7 @@ const DEMO_PROMOS = [
   {id:'comp',  n:'Complimentary',       free:true},
   {id:'scpwd', n:'Senior / PWD 20%',    pct:20},
   {id:'sw-10', n:'Scratch ₱10 off', amt:10}, {id:'sw-30', n:'Scratch ₱30 off', amt:30},
-  {id:'sw-b1t1', n:'Scratch B1T1 free Tall', free:true}, {id:'sw-top', n:'Scratch free topping', amt:15},
+  {id:'sw-b1t1', n:'Scratch B1T1 free Tall', free:true}, {id:'sw-top', n:'Scratch free topping', freetop:true},
   {id:'sw-upsize', n:'Scratch free upsize', upsize:true},
   {id:'freq-f1', n:'Frequency F1', mark:true}, {id:'freq-f2', n:'Frequency F2', mark:true}, {id:'freq-f3', n:'Frequency F3', mark:true},
   {id:'freq-f4', n:'Frequency F4', mark:true}, {id:'freq-f5', n:'Frequency F5', mark:true},
@@ -327,7 +327,7 @@ function applyLiveCatalog(cat){
   MENU = cat.menu.filter(r=>r.active).sort((a,b)=>a.sort-b.sort).map(r=>({id:r.id, s:sid(r.series), n:r.name, sizes:r.sizes, del:r.delivery,
     panda: r.panda !== undefined ? r.panda : r.delivery}));   // a menu saved before Foodpanda had its own prices uses the Grab price
   TOPPINGS = cat.toppings.filter(t=>t.active).map(t=>({id:t.id, n:t.name, p:+t.price}));
-  PROMOS = cat.promos.filter(p=>p.active).map(p=>Object.assign(p.kind==='free' ? {id:p.id, n:p.name, free:true} : p.kind==='amount' ? {id:p.id, n:p.name, amt:+p.amount} : p.kind==='upsize' ? {id:p.id, n:p.name, upsize:true} : p.kind==='mark' ? {id:p.id, n:p.name, mark:true} : {id:p.id, n:p.name, pct:+p.pct},
+  PROMOS = cat.promos.filter(p=>p.active).map(p=>Object.assign(p.kind==='free' ? {id:p.id, n:p.name, free:true} : p.kind==='amount' ? {id:p.id, n:p.name, amt:+p.amount} : p.kind==='upsize' ? {id:p.id, n:p.name, upsize:true} : p.kind==='freetop' ? {id:p.id, n:p.name, freetop:true} : p.kind==='mark' ? {id:p.id, n:p.name, mark:true} : {id:p.id, n:p.name, pct:+p.pct},
     // optional limits from HQ: only these drinks / only this size (e.g. Frequency reward = Tall Regal Mango)
     p.drinks && p.drinks.length ? {drinks:p.drinks} : {}, p.size ? {size:p.size} : {}));
   STORE = {name:cat.store.name, vat:!!cat.store.vat_registered};
@@ -353,6 +353,7 @@ function mkLine(drinkId,size,ch,tops,promo,qty){
   const pt = chPrices(d, ch), base = pt[size];
   const l = {drinkId,size,tops:tops||[],promo:promo||null,qty:qty||1,base,top:(tops||[]).reduce((a,t)=>a+topById[t].p,0)};
   if(promo && promoById[promo] && promoById[promo].upsize) l.upd = size==='G' && pt.T!=null ? Math.max(0, base - pt.T) : 0;   // free upsize: Grande at the Tall price
+  if(promo && promoById[promo] && promoById[promo].freetop) l.ftd = freeTop(l.tops);   // free topping: the cup's one topping costs ₱0
   return l;
 }
 function seed(){
@@ -383,6 +384,8 @@ function seed(){
 // poka-yoke (C-18): every cash box reads "1,500" or "₱1 500" as 1500 (parseFloat alone read it as ₱1); negative or junk = not a number
 const amt = v => { const n = Number(String(v ?? '').replace(/[₱,\s]/g, '')); return String(v ?? '').trim() !== '' && isFinite(n) && n >= 0 ? n : NaN };
 const peso = n => '₱' + (Math.round(n*100)/100).toLocaleString('en-PH',{minimumFractionDigits:0,maximumFractionDigits:2});
+// "Free topping" prize (JB 11.29.2026): ANY one topping is free, not ₱15 off the cup. More than one topping on the cup = the higher-priced one is free.
+const freeTop = tops => (tops||[]).reduce((m,t)=>Math.max(m, topById[t] ? topById[t].p : 0), 0);
 function lineAmt(l){
   const gross = (l.base + l.top) * l.qty;
   let disc = 0;
@@ -390,6 +393,7 @@ function lineAmt(l){
   if(p && p.free) disc = l.base * l.qty;           // free drink; toppings still paid
   // Senior/PWD: non-VAT store = 20% off; VAT store = remove 12% VAT first, then 20% off
   else if(p && p.amt) disc = Math.min(gross, p.amt * l.qty);   // peso off each cup, never below ₱0 (B-22)
+  else if(p && p.freetop) disc = l.ftd != null ? Math.min(gross, l.ftd * l.qty) : (l.sd || 0);   // only the topping; the drink stays full price. A line reloaded from the server keeps its saved discount
   else if(p && p.upsize) disc = l.upd != null ? Math.min(gross, l.upd * l.qty) : (l.sd || 0);   // Grande minus Tall price; a line reloaded from the server keeps its saved discount
   else if(p && p.pct) disc = STORE.vat ? Math.round((gross - gross / 1.12 * (1 - p.pct/100)) * 100) / 100 : Math.round(gross * p.pct) / 100;
   return {gross, disc, net: gross - disc};
@@ -831,10 +835,10 @@ function renderPick(){
   let pt = up ? (full.G!=null && full.T!=null ? {G:full.T} : {}) : full;   // free upsize: only Grande, charged at the Tall price
   if(pr && pr.size) pt = pt[pr.size]!=null ? {[pr.size]:pt[pr.size]} : {};  // a reward for one size shows only that size
   const promos = PROMOS.filter(x => (!x.drinks || x.drinks.includes(d.id)) && (UI.ch==='walkin' || !counterOnly(x)));  // a reward for one drink shows only on that drink; counter cards only on walk-in
-  const topSum = p.tops.reduce((a,t)=>a+topById[t].p,0);
+  const ft = pr && pr.freetop, topSum = p.tops.reduce((a,t)=>a+topById[t].p,0) - (ft ? freeTop(p.tops) : 0);
   const series = (SERIES.find(s=>s.id===d.s) || {name:''}).name;
   showOv(`<div class="sh-top"><div><h3>${esc(series)}</h3><h2>${esc(d.n)}</h2></div><button class="x" data-act="closeov" aria-label="Close">×</button></div>
-    <div class="field"><h3>${p.edit!=null?'Changing this drink · fix add-ons or promo, then tap a size to save':up?'Free upsize · Grande at the Tall price':'Tap a size to add · add-ons or promo first if needed'}</h3>${up&&!pt.G?'<p class="hint">This drink has no Tall and Grande, so the upsize promo can’t be used on it.</p>':''}${pr&&pr.size?`<p class="hint">${esc(pr.n)}: ${SIZE_NAME[pr.size]} only.</p>`:''}<div class="sizes">${Object.keys(pt).map(k=>`<button class="size${k==='G'?' grande':''}" data-act="add" data-size="${k}"${p.edit!=null&&p.size===k?' aria-current="true" style="outline:3px solid currentColor;outline-offset:-3px"':''}><b>${SIZE_NAME[k]}${p.edit!=null&&p.size===k?' · now':''}</b><span class="num">${pr&&pr.free ? (topSum ? 'Free + ' + peso(topSum) : 'FREE') : peso(pt[k]+topSum)}</span>${!up&&k==='G'&&pt.T&&pt.G>pt.T?`<small class="num">Only +${peso(pt.G-pt.T)} more</small>`:''}</button>`).join('')}</div></div>
+    <div class="field"><h3>${p.edit!=null?'Changing this drink · fix add-ons or promo, then tap a size to save':up?'Free upsize · Grande at the Tall price':'Tap a size to add · add-ons or promo first if needed'}</h3>${up&&!pt.G?'<p class="hint">This drink has no Tall and Grande, so the upsize promo can’t be used on it.</p>':''}${pr&&pr.size?`<p class="hint">${esc(pr.n)}: ${SIZE_NAME[pr.size]} only.</p>`:''}${ft?`<p class="hint"><b>${esc(pr.n)}:</b> ${p.tops.length?'one topping is free'+(p.tops.length>1?' (the higher-priced one)':'')+'. The drink is full price.':'tap the topping the customer picked below. It will be free; the drink is full price.'}</p>`:''}<div class="sizes">${Object.keys(pt).map(k=>`<button class="size${k==='G'?' grande':''}" data-act="add" data-size="${k}"${p.edit!=null&&p.size===k?' aria-current="true" style="outline:3px solid currentColor;outline-offset:-3px"':''}><b>${SIZE_NAME[k]}${p.edit!=null&&p.size===k?' · now':''}</b><span class="num">${pr&&pr.free ? (topSum ? 'Free + ' + peso(topSum) : 'FREE') : peso(pt[k]+topSum)}</span>${!up&&k==='G'&&pt.T&&pt.G>pt.T?`<small class="num">Only +${peso(pt.G-pt.T)} more</small>`:''}</button>`).join('')}</div></div>
     <div class="field"><h3>Add-ons</h3><div class="pills">${TOPPINGS.map(t=>`<button class="pill" data-act="ptop" data-id="${esc(t.id)}" aria-pressed="${p.tops.includes(t.id)}">${esc(t.n)} +${t.p}</button>`).join('')}</div></div>
     <div class="field"><h3>Promo or discount</h3><div class="pills">${promos.map(x=>`<button class="pill" data-act="ppromo" data-id="${esc(x.id)}" aria-pressed="${p.promo===x.id}">${esc(x.n)}</button>`).join('')}</div></div>
     ${p.promo==='scpwd'?`<div class="card"><h3>Required for the senior / PWD sales record</h3>
@@ -853,6 +857,7 @@ function addToCart(size, el){
   }
   const pr = p.promo && promoById[p.promo];
   if(pr && ((pr.size && size!==pr.size) || (pr.drinks && !pr.drinks.includes(p.id)))){ toast(pr.n + ' is only for ' + (pr.size ? SIZE_NAME[pr.size] + ' ' : '') + 'the listed drink'); return }
+  if(pr && pr.freetop && !p.tops.length){ toast('Pick the customer’s free topping first'); return }   // poka-yoke: a free topping can never become money off the drink
   if(size==='G' && !(p.edit!=null && p.size==='G')) celebrate(el, true, 'GRANDE!');
   const l = mkLine(p.id, size, UI.ch, p.tops.slice(), p.promo);
   if(p.promo==='scpwd') l.sc = {type:p.sc.type, name:p.sc.name.trim(), id:p.sc.id.trim()};
@@ -869,7 +874,7 @@ function addToCart(size, el){
 }
 // free-drink promos (B1T1, Frequency, Complimentary…), Senior/PWD and every Scratch & Win prize (ids "sw-…": one card = one prize, JB 11.26.2026)
 // cover ONE cup: such a line never grows past 1 (B-28, Crew Tester 11.26.2026). Other peso-off promos stay "each cup" (B-22).
-const oneCup = l => !!l.sc || !!(l.promo && (String(l.promo).startsWith('sw-') || (promoById[l.promo] && promoById[l.promo].free)));
+const oneCup = l => !!l.sc || !!(l.promo && (String(l.promo).startsWith('sw-') || (promoById[l.promo] && (promoById[l.promo].free || promoById[l.promo].freetop))));
 function addLine(l){
   const same = !oneCup(l) && UI.cart.find(x=>!oneCup(x) && x.drinkId===l.drinkId && x.size===l.size && x.promo===l.promo && x.tops.join()===l.tops.join());
   if(same) same.qty++; else UI.cart.push(l);
