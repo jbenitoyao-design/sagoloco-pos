@@ -251,7 +251,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-11-29.1';
+const APP_VERSION = '2026-11-29.2';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -1307,8 +1307,34 @@ document.addEventListener('keydown', e=>{
 document.addEventListener('change', e=>{ if(e.target.id==='selfie' && e.target.files[0]) saveSelfie(e.target.files[0]) });
 addEventListener('online', ()=>{ if(MODE==='live' && S.outbox.length) S.waitSince = Date.now(); renderSync(); refreshCatalog(); sync(); checkIn() });
 addEventListener('offline', renderSync);
-setInterval(()=>{ sync() }, 20000);
-setInterval(async ()=>{ refreshCatalog(); cleanOldSelfies(); pullOfficeVoids(); checkIn(); if(!(await checkShiftClosedByHQ())) maybeAskStale() }, 5*60000);
+// ---- self-update (C-24, JB 11.29.2026): a phone/tablet left open, or opened on slow internet, kept running the saved old copy of the app ----
+// Every 5 min (and 4 s after opening) ask the site for its app version, bypassing every cache. Newer? Save it as the offline copy and
+// reload, but only when the register is idle (no order, no sheet, no screen open), so a sale is never interrupted. Sales already
+// sit on the device and the outbox before this runs; a reload is the same as closing and reopening the app.
+let UPD = null;
+const idleNow = () => !UI.cart.length && !UI.pick && !UI.pay && $('screen').hidden && $('ov').hidden;
+async function checkUpdate(){
+  if(UPD || location.protocol==='file:' || !navigator.onLine) return;
+  try{
+    const r = await fetch('./?v=' + Date.now(), {cache:'no-store'}); if(!r.ok) return;
+    const html = await r.text(), m = html.match(/const APP_VERSION = '([^']+)'/);
+    if(!m || m[1]===APP_VERSION) return;
+    try{ if(sessionStorage.getItem('slpos.updTried')===m[1]) return }catch(_){}   // already reloaded once for this version: never loop
+    if('caches' in window){ const ks = (await caches.keys()).filter(k=>k.startsWith('slpos-'));
+      await Promise.all(ks.map(k=>caches.open(k).then(c=>c.put('./', new Response(html, {headers:{'Content-Type':'text/html; charset=utf-8'}}))))) }
+    UPD = m[1]; applyUpdate();
+  }catch(_){}
+}
+function applyUpdate(){
+  if(!UPD || !idleNow()) return;
+  toast('Updating the app…');
+  setTimeout(()=>{ if(!idleNow()) return;   // crew started an order meanwhile: try again at the next idle moment
+    try{ sessionStorage.setItem('slpos.updTried', UPD) }catch(_){}
+    location.reload() }, 700);
+}
+setTimeout(checkUpdate, 4000);
+setInterval(()=>{ sync(); applyUpdate() }, 20000);
+setInterval(async ()=>{ checkUpdate(); refreshCatalog(); cleanOldSelfies(); pullOfficeVoids(); checkIn(); if(!(await checkShiftClosedByHQ())) maybeAskStale() }, 5*60000);
 
 // ---- start: a set-up tablet opens straight to its store; otherwise HQ sets it up (or tries the demo) ----
 function startPreview(){
