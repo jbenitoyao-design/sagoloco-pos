@@ -251,7 +251,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-11-29.2';
+const APP_VERSION = '2026-12-01.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -575,7 +575,7 @@ async function adoptOpenShift(){
     if(r.error || !r.data.length) return false;
     const row = r.data[0];
     if(S.outbox.some(o=>o.op==='close' && o.id===row.id) || S.shifts.some(x=>x.id===row.id)) return false;   // closed here, still syncing
-    const ss = await sb.from('sales').select('id,sale_no,crew_id,channel,pay,gross,discount,total,tendered,change_due,created_at,voided_at,void_reason,voided_by,scratch_due,scratch_given,sale_lines(menu_item_id,size,qty,base_price,toppings,toppings_price,promo_id,discount,sc_type)').eq('shift_id', row.id).order('sale_no');
+    const ss = await sb.from('sales').select('id,sale_no,crew_id,channel,pay,gross,discount,total,tendered,change_due,created_at,voided_at,void_reason,voided_by,scratch_due,scratch_given,upsell_offer,upsell_result,sale_lines(menu_item_id,size,qty,base_price,toppings,toppings_price,promo_id,discount,sc_type)').eq('shift_id', row.id).order('sale_no');
     if(ss.error) return false;
     S.shift = {id:row.id, crewId:row.crew_id, openedAt:Date.parse(row.opened_at), startCash:Number(row.start_cash)};
     const have = new Set(S.sales.map(x=>x.id)), n = v => v==null ? null : Number(v);
@@ -583,7 +583,7 @@ async function adoptOpenShift(){
       S.sales.push({id:x.id, no:x.sale_no, at:Date.parse(x.created_at), shiftId:row.id, crewId:x.crew_id, ch:x.channel, pay:x.pay,
         lines:(x.sale_lines||[]).map(l=>({drinkId:l.menu_item_id, size:l.size, qty:l.qty, base:Number(l.base_price), top:Number(l.toppings_price), tops:l.toppings||[], promo:l.promo_id, sd:Number(l.discount||0),
           sc: l.sc_type ? {type:l.sc_type, name:'(on file at HQ)', id:''} : null})),
-        gross:Number(x.gross), disc:Number(x.discount), total:Number(x.total), tendered:n(x.tendered), change:n(x.change_due), scDue:x.scratch_due, scGiven:x.scratch_given,
+        gross:Number(x.gross), disc:Number(x.discount), total:Number(x.total), tendered:n(x.tendered), change:n(x.change_due), scDue:x.scratch_due, scGiven:x.scratch_given, upsO:x.upsell_offer, upsR:x.upsell_result,
         void: x.voided_at ? {reason:x.void_reason, at:Date.parse(x.voided_at), by:x.voided_by} : null});
     });
     S.sales.sort((a,b)=>a.no-b.no); save();
@@ -800,6 +800,7 @@ function renderGrid(){
   }).join('') || '<p class="empty">No drinks in this series for this order source.</p>';
 }
 function renderTicket(){
+  if(!UI.cart.length){ UI.ups = null; UI.upsPlan = null }
   const t = totals(UI.cart), n = UI.cart.reduce((a,l)=>a+l.qty,0);
   const chName = CHANNELS.find(c=>c.id===UI.ch).n;
   const lines = UI.cart.map((l,i)=>{
@@ -887,6 +888,87 @@ function incLine(i){
   toast((l.sc ? 'Senior / PWD' : promoById[l.promo].n) + ' is for one cup. Added 1 more at the regular price.');
 }
 
+// ---- upsell question (C-25, JB 12.01.2026): ONE question at Charge on walk-in orders ----
+// A Tall cup → "Grande na po natin?"; else a Grande cup without Oreos → "Crushed Oreos?". Crew tap what the CUSTOMER said.
+// YES changes the order (the customer pays for it), so a yes can't be faked; a crew who never asks shows a low yes-rate.
+const UPS_MIN = 20, UPS_DAYS = 7;   // answers before a crew member is rated · the board looks back this many days
+const UPS_SCRIPT = {grande:'Grande na po natin, Ma’am/Sir?', oreo:'Crushed Oreos, would you like to add?'};
+const oreoTop = () => TOPPINGS.find(t => /oreo/i.test(t.n));
+const plainCup = l => !l.promo && !l.sc && !!byId[l.drinkId];   // promo / Senior-PWD cups are never touched
+const upsG = l => { if(!plainCup(l) || l.size!=='T') return false; const z = byId[l.drinkId].sizes; return z.G != null && z.G > z.T };
+const upsO = l => { const o = oreoTop(); return !!o && plainCup(l) && l.size==='G' && !l.tops.includes(o.id) && !/oreo/i.test(byId[l.drinkId].n) };
+function upsellPlan(cart){
+  if(UI.ch!=='walkin') return null;
+  if(cart.some(upsG)) return {offer:'grande'};
+  if(cart.some(upsO)) return {offer:'oreo'};
+  return null;
+}
+// nothing left to offer but the crew already sold Grande on the order before Charge = counts as a yes
+const upsAlready = cart => UI.ch==='walkin' && cart.some(l => plainCup(l) && l.size==='G');
+function upsExtra(offer){
+  const o = oreoTop();
+  return offer==='grande' ? UI.cart.filter(upsG).reduce((a,l)=>a + (byId[l.drinkId].sizes.G - byId[l.drinkId].sizes.T) * l.qty, 0)
+                          : UI.cart.filter(upsO).reduce((a,l)=>a + o.p * l.qty, 0);
+}
+function askUpsell(plan){
+  const f = plan.offer==='grande' ? upsG : upsO, cups = UI.cart.filter(f), extra = upsExtra(plan.offer), o = oreoTop();
+  UI.upsPlan = plan;
+  showOv(`<div class="sh-top"><div><h3>Ask the customer</h3><h2>${esc(UPS_SCRIPT[plan.offer])}</h2></div><button class="x" data-act="closeov" aria-label="Back to the order">×</button></div>
+    <p>${cups.map(l=>`<b>${esc(lineName(l))}</b>${l.qty>1?' × '+l.qty:''}`).join(', ')} → ${plan.offer==='grande' ? 'Grande' : '+ ' + esc(o.n)} · <b class="num">+${peso(extra)}</b></p>
+    <div class="callout"><span>What did the customer say?</span></div>
+    <div class="row" style="gap:10px">${oxBtn(false, 'upsno', 'No', 'flex:1;margin:0')}${oxBtn(true, 'upsyes', 'Yes · +' + peso(extra), 'flex:2;margin:0')}</div>`);
+}
+function upsellAnswer(yes, el){
+  const plan = UI.upsPlan; if(!plan) return;
+  if(yes){
+    const extra = upsExtra(plan.offer), o = oreoTop();
+    UI.cart = UI.cart.map(l => plan.offer==='grande' && upsG(l) ? mkLine(l.drinkId, 'G', UI.ch, l.tops.slice(), null, l.qty)
+                            : plan.offer==='oreo' && upsO(l) ? mkLine(l.drinkId, l.size, UI.ch, l.tops.concat(o.id), null, l.qty) : l);
+    celebrate(el, true, '+' + peso(extra));
+  }
+  UI.ups = {offer:plan.offer, result: yes ? 'yes' : 'no'}; UI.upsPlan = null;
+  renderTicket(); renderTop(); openPay();
+}
+// the answer saved on the sale: asked → yes/no; not asked but already Grande → 'already'; else nothing
+const upsFor = cart => UI.ups ? {offer:UI.ups.offer, r:UI.ups.result} : upsAlready(cart) ? {offer:null, r:'already'} : null;
+// yes-rate per crew vs the store's own rate ("the line"), last 7 days, walk-in answers only
+async function upsBoard(){
+  const since = Date.now() - UPS_DAYS*864e5;
+  let rows = null;
+  if(MODE==='live' && sb && navigator.onLine){
+    try{
+      const r = await sb.from('sales').select('crew_id,upsell_result').eq('store_id', S.storeId).gte('created_at', iso(since)).not('upsell_result', 'is', null).is('voided_at', null).limit(5000);
+      if(!r.error) rows = r.data.map(x=>({crewId:x.crew_id, r:x.upsell_result}));
+    }catch(_){}
+  }
+  if(!rows) rows = S.sales.filter(s=>!s.void && s.at>=since && s.upsR).map(s=>({crewId:s.crewId, r:s.upsR}));   // offline: this tablet only
+  const by = {}; let n = 0, yes = 0;
+  rows.forEach(x=>{ const c = by[x.crewId] = by[x.crewId] || {n:0, yes:0}; c.n++; n++; if(x.r!=='no'){ c.yes++; yes++ } });
+  return {line: n ? yes/n : null, n, by};
+}
+const pct = v => Math.round(v*100) + '%';
+async function fillUpsBoard(){
+  const el = $('upsBoard'); if(!el) return;
+  const b = await upsBoard(); if(!$('upsBoard')) return;
+  if(b.line==null){ el.innerHTML = ''; return }
+  const rated = Object.entries(b.by).filter(([,c])=>c.n>=UPS_MIN), above = rated.filter(([,c])=>c.yes/c.n >= b.line).sort((a,b2)=>b2[1].yes/b2[1].n - a[1].yes/a[1].n);
+  const below = rated.length - above.length;
+  el.innerHTML = `<div class="card"><h3>Upsell · last ${UPS_DAYS} days · the line ${pct(b.line)}</h3>
+    ${rated.length ? `<p>${above.length ? 'Above the line: ' + above.map(([id,c])=>`<b>○ ${esc(crewName(id))}</b> ${pct(c.yes/c.n)}`).join(' · ') : 'Nobody above the line yet.'}${below ? ` · ${below} crew below the line` : ''}</p>`
+      : `<p class="hint">Each crew needs ${UPS_MIN} asked orders to be rated (store so far: ${b.n}).</p>`}</div>`;
+}
+async function fillZUps(sh){
+  const el = $('zUps'); if(!el) return;
+  const mine = S.sales.filter(s=>s.shiftId===sh.id && !s.void && s.upsR), n = mine.length;
+  if(!n){ el.innerHTML = ''; return }
+  const yes = mine.filter(s=>s.upsR!=='no').length, rate = yes/n;
+  const head = `<h3>Upsell · Grande / Oreos</h3><div class="row"><span>Customer said yes</span><b>${yes} of ${n} · ${pct(rate)}</b></div>`;
+  el.innerHTML = `<div class="card num">${head}</div>`;
+  const b = await upsBoard(); if(!$('zUps') || b.line==null) return;
+  const ok = rate >= b.line;
+  el.innerHTML = `<div class="card num">${head}<div class="callout ${ok?'good':'bad'}"><span>${ok?'○ Above':'× Below'} the line</span><span>Store ${pct(b.line)}</span></div></div>`;
+}
+
 // ---- payment ----
 function openPay(){ UI.pay = {method: UI.ch==='walkin' ? 'cash' : UI.ch, tendered:''}; renderPay() }
 function renderPay(){
@@ -965,6 +1047,7 @@ function completeSale(scratch){
   const sale = {id: MODE==='live' ? uid() : 's'+S.nextNo, no:S.nextNo, at:Date.now(), shiftId:S.shift.id, crewId:S.shift.crewId, ch:UI.ch, pay:p.method,
     lines:UI.cart, gross:t.gross, disc:t.disc, total:t.net, tendered:tend, change: tend!=null ? tend - t.net : null, void:null,
     scDue: scratch ? scratch.due : null, scGiven: scratch ? scratch.given : null};
+  const up = upsFor(UI.cart); if(up){ sale.upsO = up.offer; sale.upsR = up.r }
   S.sales.push(sale); S.nextNo++; save();
   if(MODE==='live'){
     const lines = sale.lines.map(l=>{ const a = lineAmt(l); l.lid = uid();
@@ -972,7 +1055,8 @@ function completeSale(scratch){
         promo_id:l.promo, discount:r2(a.disc), net:r2(a.net), sc_type:l.sc?l.sc.type:null, sc_name:l.sc?l.sc.name:null, sc_id_no:l.sc?l.sc.id:null} });
     enqueue({op:'sale', lines, sale:{id:sale.id, store_id:S.storeId, shift_id:sale.shiftId, crew_id:sale.crewId, sale_no:sale.no, channel:sale.ch, pay:sale.pay,
       gross:r2(sale.gross), discount:r2(sale.disc), total:r2(sale.total), tendered:sale.tendered, change_due:sale.change==null?null:r2(sale.change), created_at:iso(sale.at),
-      ...(sale.scDue!=null ? {scratch_due:sale.scDue, scratch_given:sale.scGiven} : {})}});
+      ...(sale.scDue!=null ? {scratch_due:sale.scDue, scratch_given:sale.scGiven} : {}),
+      ...(sale.upsR ? {upsell_offer:sale.upsO, upsell_result:sale.upsR} : {})}});
   }
   UI.cart = []; closeOv(); setTicket(false); renderTicket(); renderTop();
   toast('Sale #' + sale.no + ' saved' + (sale.change ? ' · Change ' + peso(sale.change) : '') + (sale.scGiven ? ' · ' + sale.scGiven + ' scratch card' + (sale.scGiven>1?'s':'') : ''));
@@ -1020,8 +1104,10 @@ function renderOpen(){
       <button class="charge" data-act="oopen" id="obtn" ${isNaN(amt(o.cash))?'disabled':''}>Open shift</button>`:''}
     <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px"><button class="btn" data-act="clock">Time in / out (no shift needed)</button>
     <button class="btn" data-act="day">Day total · Z reports</button></div>
+    <div id="upsBoard"></div>
     ${demoPinHint()}</div>`);
   const sc = $('startcash'); if(sc) sc.focus();
+  fillUpsBoard();
 }
 function renderClose(counted){
   const sh = S.shift, m = summary(sh), c = amt(counted), has = !isNaN(c), diff = has ? c - m.expected : 0;
@@ -1078,6 +1164,7 @@ function renderZ(sh, again){
       <h3 style="margin-top:8px">By order source</h3>${Object.entries(m.byCh).map(([k,v])=>`<div class="row"><span>${chN(k)}</span><span>${peso(v)}</span></div>`).join('')||'<span class="hint">None</span>'}</div>
     <div class="card num"><h3>Promos &amp; discounts · ${peso(m.disc)}</h3>${rows(m.promos,([k,v])=>`<div class="row"><span>${esc(k)} × ${v.q}</span><span>−${peso(v.amt)}</span></div>`)||'<span class="hint">No promos used</span>'}</div>
     ${m.scDue ? `<div class="card num"><h3>Scratch cards</h3><div class="row"><span>Given</span><b>${m.scGiven} of ${m.scDue}</b></div>${m.scMissed.length?`<div class="row"><span>Not given on sale</span><span>${m.scMissed.map(n=>'#'+n).join(', ')}</span></div>`:''}</div>` : ''}
+    <div id="zUps"></div>
     <div class="card"><h3>Senior / PWD record · ${m.sc.length}</h3>${m.sc.length?`<div style="overflow-x:auto"><table class="tbl num"><thead><tr><th>Sale</th><th>Type</th><th>Name</th><th>ID no.</th><th>Discount</th></tr></thead><tbody>
       ${m.sc.map(x=>`<tr><td>#${x.no}</td><td>${x.type}</td><td>${esc(x.name)}</td><td>${esc(x.id)}</td><td>${peso(x.disc)}</td></tr>`).join('')}</tbody></table></div>`:'<span class="hint">No senior or PWD discounts</span>'}</div>
     <div class="card"><h3>Product mix</h3><div style="overflow-x:auto"><table class="tbl num"><thead><tr><th>Drink</th><th class="r">Qty</th><th>Sales</th></tr></thead><tbody>
@@ -1085,6 +1172,7 @@ function renderZ(sh, again){
     <div class="card num"><h3>Voids · ${m.voids.length}</h3>${m.voids.map(s=>`<div class="row"><span>#${s.no} · ${esc(s.void.reason)}</span><span>${peso(s.total)}</span></div>`).join('')||'<span class="hint">No voided sales</span>'}</div>
     ${again ? `<div class="acts"><button class="charge" data-act="day">Back to day total</button></div></div>` : `<div class="acts"><button class="charge" data-act="zclock">Time out / time in</button>
     <button class="btn" data-act="newshift">Open the next shift</button></div></div>`}`);
+  fillZUps(sh);
 }
 
 // ---- time clock: selfie in/out and breaks, separate from who runs the register ----
@@ -1219,7 +1307,9 @@ document.addEventListener('click', e=>{
     case 'clearcart': UI.cart = []; renderTicket(); break;
     case 'toggleticket': setTicket(!$('ticket').classList.contains('open')); break;
     case 'hideticket': setTicket(false); break;
-    case 'charge': if(UI.cart.length) openPay(); break;
+    case 'charge': if(UI.cart.length){ const up = !UI.ups && upsellPlan(UI.cart); if(up) askUpsell(up); else openPay() } break;
+    case 'upsyes': upsellAnswer(true, b); break;
+    case 'upsno': upsellAnswer(false); break;
     case 'method': UI.pay.method = id; renderPay(); break;
     case 'tend': UI.pay.tendered = b.dataset.v; renderPay(); break;
     case 'complete': checkPay(); break;

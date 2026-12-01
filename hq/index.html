@@ -256,7 +256,7 @@ async function cleanOldSelfies(){
 
 // ---------- data ----------
 // Sales for any period (B-19). Dates are Manila calendar dates as 'YYYY-MM-DD'; a range is [from, to).
-const SALE_COLS = 'id,store_id,sale_no,crew_id,channel,pay,gross,discount,total,tendered,change_due,created_at,voided_at,void_reason,scratch_due,scratch_given,' +
+const SALE_COLS = 'id,store_id,sale_no,crew_id,channel,pay,gross,discount,total,tendered,change_due,created_at,voided_at,void_reason,scratch_due,scratch_given,upsell_offer,upsell_result,' +
   'sale_lines(menu_item_id,size,qty,base_price,toppings,toppings_price,promo_id,discount,net,sc_type)';
 const CH = {walkin:'Walk-in', grab:'Grab', panda:'Foodpanda'};
 const PERIODS = [['day','Day'],['week','Week'],['month','Month'],['year','Year'],['custom','Custom']];
@@ -328,13 +328,29 @@ async function load(quiet){
   }finally{ if(seq === loadSeq){ V.loading = false; syncDownload(); if($('body')) $('body').classList.remove('skel') } }
 }
 
+// C-25 (12.01.2026): each crew's yes-rate vs the store's own rate ("the line"). Crew need 20 answers to be rated.
+const UPS_MIN = 20;
+function upsCard(u){
+  if(!u || !u.n) return '';
+  const line = u.yes/u.n, rows = Object.entries(u.by).sort((a,b)=>((b[1].n>=UPS_MIN)-(a[1].n>=UPS_MIN)) || b[1].yes/b[1].n - a[1].yes/a[1].n).map(([id,c]) => {
+    const r = c.yes/c.n, rated = c.n >= UPS_MIN, mark = !rated ? '<span class="muted">not rated yet</span>' : r >= line ? '<b>○ above</b>' : '<b>× below</b>';
+    return `<div class="row"><span class="l">${esc(V.crew[id]||'—')} · ${mark}</span><span class="r num">${c.yes} of ${c.n} · ${Math.round(r*100)}%</span></div>`;
+  }).join('');
+  return `<h3 style="margin:14px 0 4px">Asked at Charge · Grande / Oreos</h3>
+    <div class="row"><span class="l">Customer said yes · the line</span><span class="r num">${u.yes} of ${u.n} · ${pct(u.yes,u.n)}%</span></div>
+    <div class="meter" role="img" aria-label="${pct(u.yes,u.n)}% said yes"><i style="width:${pct(u.yes,u.n)}%"></i></div>
+    ${rows}<p class="muted" style="margin:6px 0 0">Crew need ${UPS_MIN} answers to be rated. “Already Grande” counts as a yes.</p>`;
+}
 function crunch(sales){
   const ok = sales.filter(s => !s.voided_at), voided = sales.filter(s => s.voided_at);
   const net = ok.reduce((a,s)=>a+Number(s.total),0), disc = ok.reduce((a,s)=>a+Number(s.discount||0),0);
   const pay = {}, hours = Array(24).fill(0), hourN = Array(24).fill(0), items = {}, stores = {}, days = {}, months = {};
   let cups = 0, grande = 0, tops = 0, withTop = 0, scDue = 0, scGiven = 0;
+  const ups = {n:0, yes:0, by:{}};   // C-25: the Grande / Oreo question at Charge; 'already' counts as a yes
   ok.forEach(s => {
     scDue += s.scratch_due||0; scGiven += s.scratch_given||0;
+    if(s.upsell_result){ const c = ups.by[s.crew_id] = ups.by[s.crew_id] || {n:0, yes:0, no:0}; c.n++; ups.n++;
+      if(s.upsell_result==='no') c.no++; else { c.yes++; ups.yes++ } }
     const t = Number(s.total);
     pay[s.pay] = (pay[s.pay]||0) + t;
     const h = hourPH(s.created_at); hours[h] += t; hourN[h]++;
@@ -349,7 +365,7 @@ function crunch(sales){
     });
   });
   return {n:ok.length, voids:voided.length, voidAmt:voided.reduce((a,s)=>a+Number(s.total),0), net, disc, avg: ok.length ? net/ok.length : 0,
-    pay, hours, hourN, items, stores, days, months, cups, grande, tops, withTop, scDue, scGiven};
+    pay, hours, hourN, items, stores, days, months, cups, grande, tops, withTop, scDue, scGiven, ups};
 }
 
 // ---------- screens ----------
@@ -478,7 +494,7 @@ function renderBody(){
   const txRow = s => `<tr class="${s.voided_at?'off':''}"><td class="num">${multi?esc(fmtD(dateOf(s.created_at)))+' ':''}${esc(timePH(s.created_at))}</td>
       ${allStores?`<td>${esc(storeName(s.store_id))}</td>`:''}<td class="num">#${s.sale_no}</td><td>${esc(V.crew[s.crew_id]||'—')}</td>
       <td>${esc(CH[s.channel]||s.channel)}${s.pay!==s.channel?' · '+esc(PAY[s.pay]||s.pay):''}</td>
-      <td class="items">${(s.sale_lines||[]).map(l=>esc(lineText(l))).join('<br>')}${s.scratch_due ? `<div><span class="tag ${s.scratch_given<s.scratch_due?'warn':'good'}" style="margin:4px 0 0">Scratch cards ${s.scratch_given} of ${s.scratch_due}</span></div>` : ''}</td>
+      <td class="items">${(s.sale_lines||[]).map(l=>esc(lineText(l))).join('<br>')}${s.scratch_due ? `<div><span class="tag ${s.scratch_given<s.scratch_due?'warn':'good'}" style="margin:4px 0 0">Scratch cards ${s.scratch_given} of ${s.scratch_due}</span></div>` : ''}${s.upsell_result ? `<div><span class="tag ${s.upsell_result==='no'?'warn':'good'}" style="margin:4px 0 0">${s.upsell_result==='already' ? 'Already Grande' : (s.upsell_offer==='grande'?'Grande':'Oreos') + ' asked · ' + (s.upsell_result==='yes'?'yes':'no')}</span></div>` : ''}</td>
       <td class="r num">${peso(Number(s.total))}${s.voided_at?`<div><span class="tag warn">Voided</span></div><div class="muted">${esc(s.void_reason||'')}</div>`:`<div><button class="linkbtn" data-void="${esc(s.id)}">Void</button></div>`}</td></tr>`;
 
   $('body').innerHTML = `<div class="grid">
@@ -507,6 +523,7 @@ function renderBody(){
       <div class="row"><span class="l">Toppings added</span><span class="r num">${m.tops}</span></div>
       ${m.scDue ? `<div class="row" style="margin-top:12px"><span class="l">Scratch cards given</span><span class="r num">${m.scGiven} of ${m.scDue} · ${pct(m.scGiven,m.scDue)}%</span></div>
       <div class="meter" role="img" aria-label="${pct(m.scGiven,m.scDue)}% of scratch cards due were given"><i style="width:${pct(m.scGiven,m.scDue)}%"></i></div>` : ''}
+      ${upsCard(m.ups)}
     </div>
     ${multi ? `<div class="card span8"><h2>Busiest hours</h2>${barChart('hours', charts.hours, 'Busiest')}</div>` : ''}
     ${storeRows ? `<div class="card span4"><h2>By store</h2><table><thead><tr><th>Store</th><th class="r">Txns</th><th class="r">Sales</th><th class="r">Share</th></tr></thead><tbody>${storeRows}</tbody></table></div>` : ''}
@@ -668,7 +685,7 @@ function saleRows(){
     const d = dateOf(s.created_at), t = timePH(s.created_at), status = s.voided_at ? 'Voided' : 'Counted', ls = s.sale_lines || [];
     tx.push({'Date':d, 'Time':t, 'Store':storeName(s.store_id), 'Sale #':s.sale_no, 'Crew':V.crew[s.crew_id]||'', 'Type':CH[s.channel]||s.channel, 'Paid by':PAY[s.pay]||s.pay,
       'Items':ls.map(lineText).join('; '), 'Cups':ls.reduce((a,l)=>a+l.qty,0), 'Gross':Number(s.gross), 'Discount':Number(s.discount||0), 'Total':Number(s.total),
-      'Cash given':s.tendered!=null?Number(s.tendered):'', 'Change':s.change_due!=null?Number(s.change_due):'', 'Scratch cards due':s.scratch_due??'', 'Scratch cards given':s.scratch_given??'', 'Status':status, 'Void reason':s.void_reason||'',
+      'Cash given':s.tendered!=null?Number(s.tendered):'', 'Change':s.change_due!=null?Number(s.change_due):'', 'Scratch cards due':s.scratch_due??'', 'Scratch cards given':s.scratch_given??'', 'Upsell asked':s.upsell_offer||'', 'Customer said':s.upsell_result||'', 'Status':status, 'Void reason':s.void_reason||'',
       'Voided at':s.voided_at ? dateOf(s.voided_at)+' '+timePH(s.voided_at) : ''});
     ls.forEach(l => lines.push({'Date':d, 'Time':t, 'Store':storeName(s.store_id), 'Sale #':s.sale_no, 'Drink':V.menu[l.menu_item_id]||l.menu_item_id, 'Size':SIZE[l.size]||l.size,
       'Qty':l.qty, 'Drink price':Number(l.base_price), 'Toppings':(l.toppings||[]).map(toppingName).join(', '), 'Toppings price':Number(l.toppings_price||0),
