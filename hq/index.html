@@ -605,6 +605,11 @@ async function loadTime(){
       const r = await q; if(r.error) throw r.error;
       out.push(...r.data); if(r.data.length < 1000) break;
     }
+    // attendance notes (C-28): a remark per person per day; never changes the punches or hours. Missing table = no notes.
+    let nq = sb.from('attendance_notes').select('store_id,crew_id,day,note,updated_at').gte('day', T.from).lte('day', T.to);
+    if(T.store!=='all') nq = nq.eq('store_id', T.store);
+    const nr = await nq; T.notes = {};
+    (nr.error ? [] : nr.data).forEach(n => T.notes[n.crew_id + '|' + n.day + '|' + n.store_id] = n);
     if(seq !== T.seq) return;
     T.rows = attendanceDays(out); drawTime();
   }catch(e){ if(seq === T.seq) $('body').innerHTML = `<div class="callout">Couldn’t load attendance. Check the internet and try again.</div>` }
@@ -646,14 +651,47 @@ function drawTime(){
       ${people.length ? `<div class="tablewrap"><table><thead><tr><th>Name</th><th class="r">Days</th><th class="r">Hours</th><th class="r">Needs checking</th></tr></thead><tbody>
       ${people.map(([c,p])=>`<tr><td>${esc(V.crew[c]||'—')}</td><td class="r num">${p.days}</td><td class="r num">${p.hours.toFixed(2)}</td><td class="r num">${p.flags?`<span class="tag warn">${p.flags}</span>`:'—'}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="empty">No time-ins in these dates.</p>'}</div>
-    ${rows.length ? `<div class="card span12"><h2>Daily records</h2><div class="tablewrap"><table class="tx"><thead><tr><th>Date</th><th>Name</th>${allStores?'<th>Store</th>':''}<th>In</th><th>Break</th><th>Out</th><th class="r">Hours</th><th>Notes</th><th>Selfies</th></tr></thead><tbody>
+    ${rows.length ? `<div class="card span12"><h2>Daily records</h2><div class="tablewrap"><table class="tx"><thead><tr><th>Date</th><th>Name</th>${allStores?'<th>Store</th>':''}<th>In</th><th>Break</th><th>Out</th><th class="r">Hours</th><th>Needs checking</th><th>Selfies</th><th style="min-width:200px">Notes</th></tr></thead><tbody>
       ${rows.map((d,i)=>`<tr><td class="num">${esc(fmtD(d.date,{weekday:'short', month:'short', day:'numeric'}))}</td><td>${esc(V.crew[d.crew]||'—')}</td>${allStores?`<td>${esc(storeName(d.store))}</td>`:''}
         <td class="num">${clock(d.in)}</td><td class="num">${d.bstart?clock(d.bstart)+' – '+clock(d.bend)+(d.bend?` <span class="muted">(${d.breakMin} min)</span>`:''):'—'}</td><td class="num">${clock(d.out)}</td>
         <td class="r num">${d.hours?d.hours.toFixed(2):'—'}</td><td>${d.flags.map(f=>`<span class="tag ${f==='Still on shift'?'':'warn'}" style="margin:0 4px 4px 0">${esc(f)}</span>`).join('')}</td>
-        <td>${d.photos.length?`<button class="linkbtn" data-ph="${i}">View ${d.photos.length}</button>`:'<span class="muted">—</span>'}</td></tr>`).join('')}
-      </tbody></table></div><p class="muted" style="margin-top:8px">Times come from the database clock, not the tablet, unless a note says otherwise. Selfies are kept for 90 days.</p></div>` : ''}
+        <td>${d.photos.length?`<button class="linkbtn" data-ph="${i}">View ${d.photos.length}</button>`:'<span class="muted">—</span>'}</td>
+        <td>${noteCell(d, i)}</td></tr>`).join('')}
+      </tbody></table></div><p class="muted" style="margin-top:8px">Times come from the database clock, not the tablet, unless a tag says otherwise. Selfies are kept for 90 days. Notes are remarks only: they don’t change the times or hours.</p></div>` : ''}
   </div>`;
   document.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => showSelfies(T.rows[+b.dataset.ph]));
+  document.querySelectorAll('[data-note]').forEach(b => b.onclick = () => editNote(T.rows[+b.dataset.note]));
+}
+const noteKey = d => d.crew + '|' + d.date + '|' + d.store;
+const canNote = () => V.role==='hq' || V.role==='franchisee';
+function noteCell(d, i){
+  const n = (T.notes||{})[noteKey(d)];
+  if(!canNote()) return n ? `<span style="white-space:pre-wrap">${esc(n.note)}</span>` : '<span class="muted">—</span>';
+  return n ? `<span style="white-space:pre-wrap">${esc(n.note)}</span> <button class="linkbtn" data-note="${i}" aria-label="Edit note">✎ Edit</button>`
+           : `<button class="linkbtn" data-note="${i}">+ Add note</button>`;
+}
+function editNote(d){
+  const n = (T.notes||{})[noteKey(d)], who = V.crew[d.crew] || 'Crew';
+  openSheet('Note · ' + who + ' · ' + fmtD(d.date,{weekday:'short', month:'short', day:'numeric'}), `
+    <p class="muted">A remark for payroll or follow-up, e.g. “Forgot to time out. Real out 9:00 PM per logbook.” It doesn’t change the times or hours.</p>
+    <textarea class="msg" id="n_txt" maxlength="500" style="min-height:110px" placeholder="Type the note">${esc(n ? n.note : '')}</textarea>
+    <div class="btnrow">${n ? '<button class="btn" id="n_del">Delete note</button>' : '<button class="btn" id="n_no">Cancel</button>'}<button class="primary" id="n_save">Save note</button></div>`);
+  const t = $('n_txt'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  if($('n_no')) $('n_no').onclick = closeEditor;
+  const done = () => { closeEditor(); drawTime() };
+  $('n_save').onclick = async () => {
+    const txt = t.value.trim(); if(!txt){ sheetErr('Type a note first, or tap Delete note.'); return }
+    $('n_save').disabled = true; sheetErr('');
+    const r = await sb.from('attendance_notes').upsert({store_id:d.store, crew_id:d.crew, day:d.date, note:txt}, {onConflict:'store_id,crew_id,day'}).select('store_id,crew_id,day,note,updated_at').maybeSingle();
+    if(r.error || !r.data){ $('n_save').disabled = false; sheetErr('Couldn’t save the note. Check the internet and try again.'); return }
+    T.notes[noteKey(d)] = r.data; done();
+  };
+  if($('n_del')) $('n_del').onclick = async () => {
+    $('n_del').disabled = true; sheetErr('');
+    const r = await sb.from('attendance_notes').delete().eq('store_id', d.store).eq('crew_id', d.crew).eq('day', d.date);
+    if(r.error){ $('n_del').disabled = false; sheetErr('Couldn’t delete the note. Check the internet and try again.'); return }
+    delete T.notes[noteKey(d)]; done();
+  };
 }
 async function showSelfies(d){
   openSheet((V.crew[d.crew]||'Crew') + ' · ' + fmtD(d.date,{weekday:'short', month:'short', day:'numeric'}), '<p class="empty">Loading photos…</p><div id="ph_list"></div>');
@@ -669,12 +707,12 @@ async function downloadTime(){
   const rows = T.rows || [];
   if(!rows.length){ openSheet('Download attendance', '<p>No time-ins in these dates.</p>'); return }
   const data = rows.slice().reverse().map(d => ({'Date':d.date, 'Name':V.crew[d.crew]||'', 'Store':storeName(d.store), 'Time in':d.in?clock(d.in):'', 'Break start':d.bstart?clock(d.bstart):'',
-    'Break end':d.bend?clock(d.bend):'', 'Break (min)':d.breakMin||'', 'Time out':d.out?clock(d.out):'', 'Hours':d.hours||'', 'Notes':d.flags.join('; ')}));
+    'Break end':d.bend?clock(d.bend):'', 'Break (min)':d.breakMin||'', 'Time out':d.out?clock(d.out):'', 'Hours':d.hours||'', 'Needs checking':d.flags.join('; '), 'Note':((T.notes||{})[noteKey(d)]||{}).note||''}));
   const st = T.store==='all' ? 'All stores' : storeName(T.store);
   const base = ('SagoLoco Attendance ' + st + ' ' + (T.from===T.to ? T.from : T.from + ' to ' + T.to)).replace(/[^\w\- ]+/g,'').replace(/\s+/g,'_');
   try{ await loadXLSX() }catch(_){ saveBlob(new Blob([toCSV(data)], {type:'text/csv;charset=utf-8'}), base + '.csv'); return }
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(data);
-  ws['!cols'] = [11,22,18,9,11,10,10,9,7,40].map(w=>({wch:w})); XLSX.utils.book_append_sheet(wb, ws, 'Attendance'); XLSX.writeFile(wb, base + '.xlsx');
+  ws['!cols'] = [11,22,18,9,11,10,10,9,7,30,45].map(w=>({wch:w})); XLSX.utils.book_append_sheet(wb, ws, 'Attendance'); XLSX.writeFile(wb, base + '.xlsx');
 }
 
 // ---------- download (B-20): what's on screen, as Excel (3 sheets) or CSV ----------
