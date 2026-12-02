@@ -251,7 +251,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-01.1';
+const APP_VERSION = '2026-12-02.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -1013,12 +1013,6 @@ function checkPay(){
   }
   askScratch();
 }
-function askRecount(c, diff){
-  showScreen(`<div class="panel"><div><h3 class="eyebrow">Close shift</h3><h1>${diff>0?'Over':'Short'} ${peso(Math.abs(diff))}</h1></div>
-    <p>You counted <b class="num">${peso(c)}</b>. The drawer should have <b class="num">${peso(c - diff)}</b>.</p>
-    <div class="callout"><span>Count the drawer again? The Z report can’t be changed after closing.</span></div>
-    <div class="row" style="gap:10px">${oxBtn(false, 'recount', 'Count again', 'flex:1;margin:0')}${oxBtn(true, 'recountok', 'Count is right, close', 'flex:2;margin:0')}</div></div>`);
-}
 function askFloat(cash, last){
   showScreen(`<div class="panel"><div><h3 class="eyebrow">Open a shift</h3><h1>Starting cash ${peso(cash)}?</h1></div>
     <p>The last shift started with <b class="num">${peso(last)}</b>.</p>
@@ -1026,7 +1020,7 @@ function askFloat(cash, last){
     <div class="row" style="gap:10px">${oxBtn(false, 'floatno', 'Count again', 'flex:1;margin:0')}${oxBtn(true, 'floatok', 'Yes, it’s right', 'flex:2;margin:0')}</div></div>`);
 }
 function doClose(c){
-  const sh = S.shift; sh.counted = c; sh.closedAt = Date.now(); S.shifts.push(sh); S.shift = null; UI.recountOk = null; save();
+  const sh = S.shift; sh.counted = c; sh.closedAt = Date.now(); S.shifts.push(sh); S.shift = null; UI.second = false; save();
   enqueue({op:'close', id:sh.id, closed_at:iso(sh.closedAt), counted_cash:c});
   renderZ(sh); renderTop();
 }
@@ -1109,14 +1103,16 @@ function renderOpen(){
   const sc = $('startcash'); if(sc) sc.focus();
   fillUpsBoard();
 }
+// blind count (C-26, JB 12.02.2026): crew count the drawer WITHOUT seeing the expected amount; over / short shows only on the Z report.
+// If the first count is off by RECOUNT_AT or more, ask for one more count (still no amounts shown); the second count is final.
 function renderClose(counted){
-  const sh = S.shift, m = summary(sh), c = amt(counted), has = !isNaN(c), diff = has ? c - m.expected : 0;
-  showScreen(`<div class="panel"><div class="row"><h1>Close shift</h1><button class="x" data-act="closescreen" aria-label="Back to register">×</button></div>
-    <div class="card num"><div class="row"><span>Starting cash</span><b>${peso(sh.startCash)}</b></div><div class="row"><span>Cash sales</span><b>${peso(m.cashSales)}</b></div>
-      <div class="row" style="border-top:1px solid var(--line);padding-top:8px"><span>Expected in drawer</span><b>${peso(m.expected)}</b></div></div>
-    <div class="field"><label for="counted">Count the cash in the drawer now</label><input id="counted" class="num" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(counted)}"></div>
-    <div class="callout ${!has?'':Math.abs(diff)<0.01?'good':'bad'} num" id="ovs"><span>${!has?'Over / short':diff>0?'Over':diff<0?'Short':'Balanced'}</span><span>${has?peso(Math.abs(diff)):'—'}</span></div>
-    <button class="charge" data-act="cclose" id="cbtn" ${has?'':'disabled'}>Close shift &amp; print Z report</button>
+  const sh = S.shift, m = summary(sh), c = amt(counted), has = !isNaN(c), again = !!UI.second;
+  showScreen(`<div class="panel"><div class="row"><div><h3 class="eyebrow">Close shift</h3><h1>${again ? 'Count again' : 'Count the drawer'}</h1></div><button class="x" data-act="closescreen" aria-label="Back to register">×</button></div>
+    ${again
+      ? `<div class="callout"><span>The count doesn’t match the sales. Count all the cash once more, slowly. This count is final.</span></div>`
+      : `<p>Count <b>all</b> the cash in the drawer, starting cash included. Over / short shows on the Z report after you submit.</p>`}
+    <div class="field"><label for="counted">${again ? 'Second count' : 'Cash in the drawer'}</label><input id="counted" class="num" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(counted)}"></div>
+    <button class="charge" data-act="cclose" id="cbtn" ${has?'':'disabled'}>${again ? 'Submit final count &amp; print Z report' : 'Submit count'}</button>
     <p class="hint">${esc(crewName(sh.crewId))} · opened ${fmtTime(sh.openedAt)} · ${m.n} sales</p></div>`);
   const ci = $('counted'); ci.focus(); ci.setSelectionRange(ci.value.length, ci.value.length);
 }
@@ -1338,10 +1334,8 @@ document.addEventListener('click', e=>{
     case 'tpin': pinKey(tc, b.dataset.k, renderClock); break;
     case 'tact': tc.act = b.dataset.a; renderClock(); break;
     case 'cclose': { const c = amt($('counted').value); if(isNaN(c)) return; const diff = c - summary(S.shift).expected;
-      if(Math.abs(diff) >= RECOUNT_AT && UI.recountOk !== c){ UI.recountC = c; askRecount(c, diff); return }
+      if(Math.abs(diff) >= RECOUNT_AT && !UI.second){ UI.second = true; renderClose(''); return }
       doClose(c); break }
-    case 'recount': UI.recountOk = null; renderClose(''); break;
-    case 'recountok': UI.recountOk = UI.recountC; doClose(UI.recountC); break;
     case 'zclock': tc = newPinState({act:null}); renderClock(); break;
     case 'day': closeOv(); renderDay(); break;
     case 'dayset': UI.dayBack = id==='1'; renderDay(); break;
@@ -1385,9 +1379,7 @@ document.addEventListener('input', e=>{
   if(t.id==='scname') UI.pick.sc.name = t.value;
   if(t.id==='scid') UI.pick.sc.id = t.value;
   if(t.id==='startcash'){ openState.cash = t.value; $('obtn').disabled = isNaN(amt(t.value)) }
-  if(t.id==='counted'){ const sh = S.shift, m = summary(sh), c = amt(t.value), has = !isNaN(c), d = has ? c - m.expected : 0, box = $('ovs');
-    box.className = 'callout num' + (!has?'':Math.abs(d)<0.01?' good':' bad'); box.firstElementChild.textContent = !has?'Over / short':d>0?'Over':d<0?'Short':'Balanced';
-    box.lastElementChild.textContent = has ? peso(Math.abs(d)) : '—'; $('cbtn').disabled = !has }
+  if(t.id==='counted') $('cbtn').disabled = isNaN(amt(t.value));
 });
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){ if(!$('ov').hidden) closeOv(); else setTicket(false) }
