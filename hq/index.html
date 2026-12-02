@@ -64,6 +64,10 @@ header h1{font-size:18px;margin:8px 0}
 .span12{grid-column:span 12} .span8{grid-column:span 8} .span4{grid-column:span 4}
 @media (max-width:900px){ .grid > *{grid-column:span 12 !important} }
 .tablewrap{overflow-x:auto}
+table.bd{white-space:nowrap} table.bd td,table.bd th{padding:8px 10px} table.bd tbody tr:nth-child(even) td{background:var(--surface-2)}
+table.bd tr.zero td{color:var(--muted)} table.bd tr[data-go]{cursor:pointer} table.bd tr[data-go]:hover td{background:color-mix(in srgb,var(--hi) 12%,var(--surface))}
+table.bd tfoot td{font-weight:700;border-top:2px solid var(--line);border-bottom:0} table.bd td:first-child,table.bd th:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+table.bd tbody tr:nth-child(even) td:first-child{background:var(--surface-2)}
 table.tx td{vertical-align:top} table.tx td.items{min-width:240px;font-size:13px} table.tx tr.off td{color:var(--muted)}
 @media (max-width:640px){ .heroline .stats{flex-basis:100%} .hero .big{font-size:34px} }
 .delta{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;margin-top:6px}
@@ -190,7 +194,7 @@ const hourPH = iso => new Date(Date.parse(iso) + 8*36e5).getUTCHours();
 const fmtH = h => (h%12||12) + (h<12?'am':'pm');
 
 const V = {tab:'sales', stores:[], menu:{}, crew:{}, toppings:{}, promos:{}, store:'all', period:'day', date:phDate(), from:phDate(), to:phDate(),
-  data:null, prev:null, sel:{}, txLimit:50, role:null, updated:null, loading:false};
+  data:null, prev:null, sel:{}, txLimit:50, bd:null, role:null, updated:null, loading:false};
 let timer;
 
 // ---------- sign in ----------
@@ -400,7 +404,7 @@ function showSales(){
   $('store').onchange = e => { V.store = e.target.value; resetSel(); load() };
   document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => {
     if(V.period === b.dataset.period) return;
-    const R = range(); V.period = b.dataset.period;
+    const R = range(); V.period = b.dataset.period; V.bd = null;
     if(V.period==='custom'){ V.from = R.from; V.to = addDays(R.to,-1) } else if(V.date > phDate()) V.date = phDate();
     document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', x.dataset.period===V.period));
     resetSel(); drawDatebox(); load() });
@@ -457,6 +461,50 @@ const storeName = id => (V.stores.find(s=>s.id===id)||{name:'—'}).name;
 const toppingName = id => V.toppings[id] || id;
 const lineText = l => `${l.qty>1?l.qty+'× ':''}${V.menu[l.menu_item_id]||l.menu_item_id} (${SIZE[l.size]||l.size})${(l.toppings||[]).length?' + '+l.toppings.map(toppingName).join(', '):''}${l.promo_id?' · '+(V.promos[l.promo_id]||l.promo_id):''}`;
 
+// Sales breakdown table (JB 12.02, like UTAK's Hourly / Daily / Monthly tabs): one row per hour, day or month,
+// with the payment split. Empty days still get a row so closed days show. Click a day or month to open it.
+function bdKinds(R){ const k = [['hour','Hourly']]; if(R.days > 1) k.push(['day','Daily']); if(R.from.slice(0,7) !== addDays(R.to,-1).slice(0,7)) k.push(['month','Monthly']); return k }
+function breakdown(R, kind){
+  const rows = {}, keys = [], blank = () => ({n:0, cups:0, net:0, disc:0, voids:0, pay:{}});
+  if(kind==='day') for(let d=R.from; d<R.to; d=addDays(d,1)){ keys.push(d); rows[d] = blank() }
+  else if(kind==='month'){ const last = addDays(R.to,-1).slice(0,7); for(let ym=R.from.slice(0,7); ym<=last; ym=addMonths(ym,1)){ keys.push(ym); rows[ym] = blank() } }
+  (V.data||[]).forEach(s => {
+    const d = dateOf(s.created_at), k = kind==='day' ? d : kind==='month' ? d.slice(0,7) : hourPH(s.created_at);
+    if(!rows[k]){ rows[k] = blank(); keys.push(k) }
+    const x = rows[k];
+    if(s.voided_at){ x.voids++; return }
+    const t = Number(s.total); x.n++; x.net += t; x.disc += Number(s.discount||0); x.pay[s.pay] = (x.pay[s.pay]||0) + t;
+    (s.sale_lines||[]).forEach(l => x.cups += l.qty);
+  });
+  if(kind==='hour') keys.sort((a,b)=>a-b);
+  const label = k => kind==='day' ? fmtD(k,{weekday:'short', month:'short', day:'numeric'}) : kind==='month' ? MONTHS[+k.slice(5)-1]+' '+k.slice(0,4) : `${fmtH(k)}–${fmtH((k+1)%24)}`;
+  return keys.map(k => Object.assign({k, label: label(k)}, rows[k]));
+}
+function bdCard(R){
+  const kinds = bdKinds(R); if(!kinds.some(x=>x[0]===V.bd)) V.bd = R.days > 1 ? 'day' : 'hour';
+  const rows = breakdown(R, V.bd), pays = Object.keys(PAY).filter(p => rows.some(r => r.pay[p]));
+  const tot = rows.reduce((a,r)=>{ a.n+=r.n; a.cups+=r.cups; a.net+=r.net; a.disc+=r.disc; a.voids+=r.voids; pays.forEach(p=>a.pay[p]=(a.pay[p]||0)+(r.pay[p]||0)); return a }, {n:0,cups:0,net:0,disc:0,voids:0,pay:{}});
+  const cells = r => `<td class="r num">${peso(r.net)}</td><td class="r num">${r.n}</td><td class="r num">${r.cups}</td><td class="r num">${peso(r.n?Math.round(r.net/r.n):0)}</td><td class="r num">${peso(r.disc)}</td>
+    ${pays.map(p=>`<td class="r num">${peso(r.pay[p]||0)}</td>`).join('')}<td class="r num">${r.voids||'—'}</td>`;
+  const go = V.bd==='hour' ? '' : 'data-go';
+  const head = V.bd==='day' ? 'Day' : V.bd==='month' ? 'Month' : 'Hour';
+  return `<div class="card span12" id="breakdown"><div class="sec" style="margin:0 0 10px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Breakdown</h2>
+      <div class="seg" role="group" aria-label="Breakdown by">${kinds.map(([k,n])=>`<button data-bd="${k}" aria-pressed="${V.bd===k}">${n}</button>`).join('')}</div></div>
+    <div class="tablewrap"><table class="bd"><thead><tr><th>${head}</th><th class="r">Net sales</th><th class="r">Txns</th><th class="r">Cups</th><th class="r">Avg ticket</th><th class="r">Discounts</th>
+      ${pays.map(p=>`<th class="r">${PAY[p]}</th>`).join('')}<th class="r">Voids</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr class="${r.n||r.voids?'':'zero'}" ${go?`data-go="${r.k}" title="Open ${esc(r.label)}"`:''}><td>${esc(r.label)}</td>${cells(r)}</tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td>${cells(tot)}</tr></tfoot></table></div>
+    ${go ? `<p class="muted" style="margin:8px 0 0">Click a ${head.toLowerCase()} to open it. Net sales are after discounts; voided sales are not counted.</p>` : `<p class="muted" style="margin:8px 0 0">Net sales are after discounts; voided sales are not counted.</p>`}
+  </div>`;
+}
+function bindBreakdown(){
+  document.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => { V.bd = b.dataset.bd; renderBody() });
+  document.querySelectorAll('tr[data-go]').forEach(tr => tr.onclick = () => {
+    const k = tr.dataset.go; V.period = k.length===7 ? 'month' : 'day'; V.date = k.length===7 ? k+'-01' : k; V.bd = null;
+    document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', x.dataset.period===V.period));
+    resetSel(); drawDatebox(); load(); scrollTo({top:0, behavior:'smooth'}) });
+}
+
 function renderBody(){
   const R = V.R || range(), m = crunch(V.data||[]), p = crunch(V.prev||[]), multi = R.days > 1;
   let delta = '';
@@ -508,6 +556,7 @@ function renderBody(){
       </div></div>
       <p class="muted" style="margin:10px 0 0">${m.disc?`Discounts ${peso(m.disc)} · `:''}${m.voids?`${m.voids} voided, ${peso(m.voidAmt)} (not counted)`:'No voids'}${R.live&&V.updated?` · Updated ${new Date(V.updated).toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'})}`:''}</p>
     </div>
+    ${bdCard(R)}
     ${multi ? `<div class="card span8"><h2>Sales by ${R.days<=62?'day':'month'}</h2>${barChart('trend', charts.trend, R.days<=62?'Best day':'Best month')}</div>`
       : `<div class="card span8"><h2>Sales by hour</h2>${barChart('hours', charts.hours, 'Busiest')}</div>`}
     <div class="card span4"><h2>How they paid</h2><div class="rows">${payRows}</div></div>
@@ -532,7 +581,7 @@ function renderBody(){
         <tbody>${shown.map(txRow).join('')}</tbody></table></div>
       ${tx.length > shown.length ? `<button class="btn" id="txmore" style="margin-top:10px">Show ${Math.min(100, tx.length-shown.length)} more</button>` : ''}
     </div></div>`;
-  bindCharts(charts);
+  bindCharts(charts); bindBreakdown();
   if($('txmore')) $('txmore').onclick = () => { V.txLimit += 100; renderBody() };
   document.querySelectorAll('[data-void]').forEach(b => b.onclick = () => openVoid(b.dataset.void));
 }
