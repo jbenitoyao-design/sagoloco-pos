@@ -506,7 +506,7 @@ function bindBreakdown(){
 }
 
 function renderBody(){
-  const R = V.R || range(), m = crunch(V.data||[]), p = crunch(V.prev||[]), multi = R.days > 1;
+  const R = V.R || range(), m = crunch(V.data||[]), p = {net: (V.prev||[]).filter(s=>!s.voided_at).reduce((a,s)=>a+Number(s.total),0)}, multi = R.days > 1;
   let delta = '';
   if(R.future) delta = '';
   else if(p.net > 0){ const d = Math.round((m.net - p.net)/p.net*100);
