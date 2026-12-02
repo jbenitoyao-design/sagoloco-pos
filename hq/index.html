@@ -484,7 +484,7 @@ function bdCard(R){
   const kinds = bdKinds(R); if(!kinds.some(x=>x[0]===V.bd)) V.bd = R.days > 1 ? 'day' : 'hour';
   const rows = breakdown(R, V.bd), pays = Object.keys(PAY).filter(p => rows.some(r => r.pay[p]));
   const tot = rows.reduce((a,r)=>{ a.n+=r.n; a.cups+=r.cups; a.net+=r.net; a.disc+=r.disc; a.voids+=r.voids; pays.forEach(p=>a.pay[p]=(a.pay[p]||0)+(r.pay[p]||0)); return a }, {n:0,cups:0,net:0,disc:0,voids:0,pay:{}});
-  const cells = r => `<td class="r num">${peso(r.net)}</td><td class="r num">${r.n}</td><td class="r num">${r.cups}</td><td class="r num">${peso(r.n?Math.round(r.net/r.n):0)}</td><td class="r num">${peso(r.disc)}</td>
+  const cells = r => `<td class="r num">${peso(r.net)}</td><td class="r num">${r.n.toLocaleString('en-PH')}</td><td class="r num">${r.cups.toLocaleString('en-PH')}</td><td class="r num">${peso(r.n?Math.round(r.net/r.n):0)}</td><td class="r num">${peso(r.disc)}</td>
     ${pays.map(p=>`<td class="r num">${peso(r.pay[p]||0)}</td>`).join('')}<td class="r num">${r.voids||'—'}</td>`;
   const go = V.bd==='hour' ? '' : 'data-go';
   const head = V.bd==='day' ? 'Day' : V.bd==='month' ? 'Month' : 'Hour';
