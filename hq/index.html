@@ -220,7 +220,7 @@ async function start(){
   if(!user){ renderSignin(); return }
   const [prof, st, menu, crew, tops, promos] = await Promise.all([
     sb.from('profiles').select('role').eq('user_id', user.id).maybeSingle(),
-    sb.from('stores').select('id,name').order('name'),
+    sb.from('stores').select('id,code,name').order('name'),
     sb.from('menu_items').select('id,name'),
     sb.from('crew').select('id,name'),          // names for the transactions list and downloads
     sb.from('toppings').select('id,name'),
@@ -753,12 +753,40 @@ async function showMenu(){
   M.drinks.forEach(m => V.menu[m.id] = m.name);
   renderMenu();
 }
-// look-only register: hands the published menu to pos.sagoloco.com/?preview (same site, so this browser's storage is shared);
-// the preview never connects to the database, so it can't touch a store's open shift
-function openPreview(){
-  const st = (V.stores||[])[0];
+// look-only register: hands the published menu to pos.sagoloco.com/?preview and shows it INSIDE this page (C-27, 12.02.2026).
+// Before, it opened a new browser tab; on a phone where HQ is a Home Screen app, that tab is a separate browser
+// (separate storage, possibly an old saved copy of the crew app), so JB saw something different from the store.
+// The preview never connects to the database, so it can't touch a store's open shift.
+async function openPreview(){
+  const sts = V.stores || [], st = sts.find(x => x.code==='KRH') || sts[0];
   try{ localStorage.setItem('slpos.preview.catalog', JSON.stringify({menu:M.drinks, toppings:M.toppings, promos:M.promos, store:{name:st ? st.name : 'Preview', vat_registered:false}})) }catch(_){}
-  window.open('/?preview', '_blank');
+  closePreview();
+  const box = document.createElement('div'); box.id = 'pvBox';
+  box.style.cssText = 'position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--bg)';
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface)">
+      <div style="flex:1;min-width:0"><b>Crew register · look only</b><div id="pvInfo" class="hint" style="font-size:13px;margin:0">Loading…</div></div>
+      <button class="btn" id="pvReload" style="margin:0">↻ Reload</button><button class="btn" id="pvClose" style="margin:0">✕ Close</button></div>
+    <iframe id="pvFrame" title="Crew register preview" src="/?preview&t=${Date.now()}" style="flex:1;border:0;width:100%;background:var(--bg)"></iframe>`;
+  document.body.appendChild(box); document.body.style.overflow = 'hidden';
+  $('pvClose').onclick = closePreview;
+  $('pvReload').onclick = () => { $('pvInfo').textContent = 'Loading…'; $('pvFrame').src = `/?preview&t=${Date.now()}` };
+  $('pvFrame').onload = () => pvInfo(st);
+}
+function closePreview(){ const b = $('pvBox'); if(b){ b.remove(); document.body.style.overflow = '' } }
+async function pvInfo(st){
+  const el = $('pvInfo'); if(!el) return;
+  let mine = '?'; try{ mine = $('pvFrame').contentWindow.eval('APP_VERSION') || '?' }catch(_){}   // top-level const: not a window property
+  let tab = '';
+  try{
+    const r = await sb.from('devices').select('app_version,last_seen,store_id').order('last_seen', {ascending:false});
+    const d = (r.data || []).find(x => !st || x.store_id===st.id);
+    if(d){
+      const mins = Math.max(0, Math.round((Date.now() - Date.parse(d.last_seen)) / 60000));
+      const ago = mins < 60 ? mins + ' min ago' : mins < 1440 ? Math.round(mins/60) + ' h ago' : Math.round(mins/1440) + ' d ago';
+      tab = ` · ${esc(st ? st.name : 'Store')} tablet: ${d.app_version===mine ? '<b>same app ✓</b>' : '<b>app ' + esc(d.app_version||'?') + ' (different: the tablet updates itself when idle; reopen it if this stays)</b>'}, checked in ${ago}`;
+    }
+  }catch(_){}
+  if($('pvInfo')) $('pvInfo').innerHTML = `App ${esc(mine)} · today’s published menu · nothing is saved${tab}`;
 }
 function renderMenu(){
   const series = [...new Set(M.drinks.map(d=>d.series))];
@@ -770,7 +798,7 @@ function renderMenu(){
   $('view').innerHTML = `
     ${M.msg ? `<div class="okmsg">${esc(M.msg)}</div>` : ''}
     <div class="filters"><p class="muted" style="margin:0;flex:1 1 300px">Changes reach the store tablets within 5 minutes. Every change is logged with who made it.</p>
-      <button class="btn" id="xl_down">⬇ Download menu (Excel)</button><button class="btn" id="xl_tpl">⬇ Blank template</button><button class="btn" id="xl_up">⬆ Upload from Excel</button><button class="btn" id="pv_open" title="Opens the crew’s register screen with this menu. Look-only: nothing is saved or sent to the store.">👁 See the register</button></div>
+      <button class="btn" id="xl_down">⬇ Download menu (Excel)</button><button class="btn" id="xl_tpl">⬇ Blank template</button><button class="btn" id="xl_up">⬆ Upload from Excel</button><button class="btn" id="pv_open" title="Shows the crew’s register screen, same app and menu as the store tablet. Look-only: nothing is saved or sent to the store.">👁 See the register</button></div>
     <div class="cols"><div>
     <div class="sec"><h2>Drinks</h2><button class="btn" data-edit="drink" data-id="">+ Add drink</button></div>
     <div class="list">${series.map(sr=>`<div class="grp">${esc(sr)}</div>${M.drinks.filter(d=>d.series===sr).map(drinkRow).join('')}`).join('')}</div>
