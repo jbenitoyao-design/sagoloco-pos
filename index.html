@@ -251,7 +251,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-02.1';
+const APP_VERSION = '2026-12-02.2';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -778,7 +778,7 @@ const demoPinHint = () => MODE==='demo' ? '<p class="hint">Demo PINs: Jovy 1111 
 // ---- register ----
 function renderTop(){
   $('storeName').textContent = STORE.name + (MODE==='demo' ? ' · demo' : '');
-  $('shiftChip').textContent = S.shift ? crewName(S.shift.crewId) + ' · since ' + fmtTime(S.shift.openedAt) : 'No open shift';
+  $('shiftChip').textContent = S.shift ? crewName(S.shift.crewId) + ' · since ' + fmtTime(S.shift.openedAt) + (S.shift.counter && S.shift.counter!==S.shift.crewId ? ' · selling: ' + crewName(S.shift.counter) : '') : 'No open shift';
   $('demoChip').hidden = !(MODE==='demo' && S.demo);
   const u = upsellCount(), uc = $('upsChip');
   uc.hidden = !S.shift; uc.textContent = 'Upsells this shift: ' + u;
@@ -1038,7 +1038,7 @@ function askScratch(){
 }
 function completeSale(scratch){
   const t = totals(UI.cart), p = UI.pay, tend = p.method==='cash' ? amt(p.tendered)||0 : null;
-  const sale = {id: MODE==='live' ? uid() : 's'+S.nextNo, no:S.nextNo, at:Date.now(), shiftId:S.shift.id, crewId:S.shift.crewId, ch:UI.ch, pay:p.method,
+  const sale = {id: MODE==='live' ? uid() : 's'+S.nextNo, no:S.nextNo, at:Date.now(), shiftId:S.shift.id, crewId:seller(), ch:UI.ch, pay:p.method,
     lines:UI.cart, gross:t.gross, disc:t.disc, total:t.net, tendered:tend, change: tend!=null ? tend - t.net : null, void:null,
     scDue: scratch ? scratch.due : null, scGiven: scratch ? scratch.given : null};
   const up = upsFor(UI.cart); if(up){ sale.upsO = up.offer; sale.upsR = up.r }
@@ -1173,6 +1173,34 @@ function renderZ(sh, again){
 
 // ---- time clock: selfie in/out and breaks, separate from who runs the register ----
 const TC_LABEL = {in:'Time in', bstart:'Start break', bend:'End break', out:'Time out'};
+// ---- who is selling (C-29, JB 12.02.2026): a sale is saved under the person at the counter, and that person must be on the clock.
+// 11.29: Neil timed out at 2:04 PM but 19 more sales were saved under her name. Now Charge stops when the seller is timed out or
+// on break: time them in / end the break, or pick who is selling (their PIN). The shift (cash) stays with whoever opened it.
+const seller = () => S.shift ? (S.shift.counter || S.shift.crewId) : null;
+const onDuty = id => crewDay(id).status === 'in';
+function askWhoSells(){
+  if(MODE==='preview' || !S.shift) return false;
+  const id = seller(); if(!id || onDuty(id)) return false;
+  wsc = newPinState(); renderWhoSells(); return true;
+}
+let wsc = newPinState();
+function renderWhoSells(){
+  const id = seller(), d = crewDay(id), nm = esc(crewName(id)), c = wsc.crew && S.crew.find(x=>x.id===wsc.crew);
+  if(c && wsc.status==='ok'){
+    S.shift.counter = c.id; save(); closeScreen(); renderTop(); toast('Selling now: ' + crewName(c.id));
+    const up = !UI.ups && upsellPlan(UI.cart); if(up) askUpsell(up); else openPay(); return;
+  }
+  const last = d.ev.filter(e=>e.type===d.status.replace('break','bstart')).pop();
+  const why = d.status==='break' ? `${nm} is on break` : d.ev.length ? `${nm} is timed out` : `${nm} hasn’t timed in today`;
+  const others = S.crew.filter(x => x.id!==id && onDuty(x.id));
+  const body = c ? pinHtml(wsc, 'wspin') : `
+    <p>Sales are saved under the person at the counter. ${d.status==='break' ? 'End the break first, or pick who is covering.' : 'Time in first, or pick who is selling.'}</p>
+    <button class="charge" data-act="wsclock">${d.status==='break' ? 'End ' + nm + '’s break' : 'Time in ' + nm}</button>
+    ${others.length ? `<h3 style="margin-top:6px">Someone else is selling</h3><div class="row" style="flex-wrap:wrap;gap:8px">${others.map(x=>`<button class="btn" data-act="wscrew" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>`
+      : '<p class="hint">Nobody else is timed in. Whoever is selling must time in first.</p>'}`;
+  showScreen(`<div class="panel"><div class="row"><div><h3 class="eyebrow">Before you charge</h3><h1>${why}${last && d.status!=='break' && d.ev.length ? ' · ' + fmtTime(last.at) : ''}</h1></div><button class="x" data-act="${c?'wsback':'closescreen'}" aria-label="Back">×</button></div>
+    ${body}${demoPinHint()}</div>`);
+}
 const isToday = t => new Date(t).toDateString() === new Date().toDateString();
 const hm = ms => { const m = Math.max(0, Math.round(ms/60000)); return Math.floor(m/60) + 'h ' + (m%60) + 'm' };
 function crewDay(id){
@@ -1303,7 +1331,7 @@ document.addEventListener('click', e=>{
     case 'clearcart': UI.cart = []; renderTicket(); break;
     case 'toggleticket': setTicket(!$('ticket').classList.contains('open')); break;
     case 'hideticket': setTicket(false); break;
-    case 'charge': if(UI.cart.length){ const up = !UI.ups && upsellPlan(UI.cart); if(up) askUpsell(up); else openPay() } break;
+    case 'charge': if(UI.cart.length){ if(askWhoSells()) break; const up = !UI.ups && upsellPlan(UI.cart); if(up) askUpsell(up); else openPay() } break;
     case 'upsyes': upsellAnswer(true, b); break;
     case 'upsno': upsellAnswer(false); break;
     case 'method': UI.pay.method = id; renderPay(); break;
@@ -1332,6 +1360,10 @@ document.addEventListener('click', e=>{
     case 'tcrew': tc = newPinState({act:null}); pickCrew(tc, id, renderClock); break;
     case 'tback': tc = newPinState({act:null}); renderClock(); break;
     case 'tpin': pinKey(tc, b.dataset.k, renderClock); break;
+    case 'wsclock': { const sid = seller(); tc = newPinState({act:null}); pickCrew(tc, sid, renderClock); break }
+    case 'wscrew': wsc = newPinState(); pickCrew(wsc, id, renderWhoSells); break;
+    case 'wspin': pinKey(wsc, b.dataset.k, renderWhoSells); break;
+    case 'wsback': wsc = newPinState(); renderWhoSells(); break;
     case 'tact': tc.act = b.dataset.a; renderClock(); break;
     case 'cclose': { const c = amt($('counted').value); if(isNaN(c)) return; const diff = c - summary(S.shift).expected;
       if(Math.abs(diff) >= RECOUNT_AT && !UI.second){ UI.second = true; renderClose(''); return }
