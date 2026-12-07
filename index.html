@@ -317,7 +317,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-08.1';
+const APP_VERSION = '2026-12-08.2';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -1516,7 +1516,9 @@ addEventListener('offline', renderSync);
 // reload, but only when the register is idle (no order, no sheet, no screen open), so a sale is never interrupted. Sales already
 // sit on the device and the outbox before this runs; a reload is the same as closing and reopening the app.
 let UPD = null;
-const idleNow = () => !UI.cart.length && !UI.pick && !UI.pay && $('screen').hidden && $('ov').hidden;
+// 12.08: the untouched Open-a-shift screen (store closed, nobody picked yet) also counts as idle, so a closed store's tablet updates overnight
+const openUntouched = () => !S.shift && !openState.crew && !!$('screen').querySelector('[data-act="ocrew"]');
+const idleNow = () => !UI.cart.length && !UI.pick && !UI.pay && $('ov').hidden && ($('screen').hidden || openUntouched());
 async function checkUpdate(){
   if(UPD || location.protocol==='file:' || !navigator.onLine) return;
   try{
