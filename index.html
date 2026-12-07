@@ -6,9 +6,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SL POS">
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap">
 <style>
 /* Layout: one-screen counter app. Menu grid fills the left, the order ticket rails on the right; on phones the ticket folds into a bottom bar. */
 :root{
@@ -217,6 +214,75 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 }
 @media (max-width:520px){.top .hide-sm{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.andon.bad{animation:none}}
+/* ---------- Facebook-app layer (12.08.2026, same as HQ): grey ground, white rounded panels, pill buttons,
+   phone's own font. LOOK ONLY: every button, tile and panel keeps its place; series colours, amber sizes and
+   the purple Grande upsell keep their meaning. Undo = delete this block (and re-add the Google Fonts link). ---------- */
+:root{ --bg:#F0F2F5; --surface:#FFFFFF; --surface-2:#F0F2F5; --chip:#E4E6EB; --ink:#1C1E21; --muted:#65676B; --line:#E4E6EB;
+  --cta:#161B33; --cta-ink:#FFFFFF; --sel:#161B33; --sel-ink:#FFFFFF;
+  --card-shadow:0 1px 2px rgba(0,0,0,.1);
+  --f-display:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --f-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; --r:12px }
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#18191A; --surface:#242526; --surface-2:#3A3B3C; --chip:#3A3B3C; --ink:#E4E6EB; --muted:#B0B3B8; --line:#3E4042;
+  --cta:#F5B23A; --cta-ink:#1A1420; --sel:#E4E6EB; --sel-ink:#18191A; --card-shadow:none }}
+:root[data-theme="dark"]{ --bg:#18191A; --surface:#242526; --surface-2:#3A3B3C; --chip:#3A3B3C; --ink:#E4E6EB; --muted:#B0B3B8; --line:#3E4042;
+  --cta:#F5B23A; --cta-ink:#1A1420; --sel:#E4E6EB; --sel-ink:#18191A; --card-shadow:none }
+/* top bar: white strip like the Facebook app */
+.top{background:var(--surface);box-shadow:var(--card-shadow);margin-inline:calc(-1 * max(16px,env(safe-area-inset-left,0px)));padding-inline:max(16px,env(safe-area-inset-left,0px));margin-bottom:12px;padding-block:10px}
+.brand{font-weight:700;font-size:20px;letter-spacing:0}
+.brand small{text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500}
+.chip{background:var(--chip)} .chip.demo{background:var(--accent);color:var(--accent-ink)}
+.eyebrow{text-transform:none;letter-spacing:0;font-size:13.5px;font-weight:600}
+/* buttons */
+.btn{border:0;background:var(--chip);border-radius:22px;font-weight:600}
+.btn:hover{border-color:transparent;filter:brightness(.96)}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.mitem{border:0;box-shadow:var(--card-shadow);border-radius:12px}
+/* Walk-in / Grab / Foodpanda: pill switch */
+.seg{background:var(--chip);border-radius:999px}
+.seg button{border-radius:999px;font-weight:600}
+.seg button[aria-pressed="true"]{font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+/* series chips */
+.cats button{border:0;background:var(--chip);font-weight:600}
+.cats button[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)}
+/* drink tiles: white panels, colour stripe kept */
+.tile{border:0;box-shadow:var(--card-shadow);border-radius:12px}
+.tile b{font-weight:600;font-size:18px;letter-spacing:0}
+/* order panel */
+.ticket{border:0;box-shadow:var(--card-shadow);border-radius:12px}
+.t-head h2{font-weight:700;font-size:18px}
+.t-head .ch{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600}
+.lines{padding:8px 12px}
+.line{background:var(--surface-2);border:0;border-radius:12px;padding:8px 12px;margin:0 0 8px}
+.qty button{border-radius:50%;background:var(--surface);box-shadow:var(--card-shadow)}
+.row.total{font-weight:700;letter-spacing:-.01em}
+.charge{background:var(--cta);color:var(--cta-ink);border-radius:26px;font-weight:700}
+.mbar{box-shadow:0 -1px 2px rgba(0,0,0,.08);border-top:0}
+/* sheets and pop-ups */
+.sheet{border-radius:16px}
+.sheet h2{font-weight:700;font-size:22px;letter-spacing:-.01em}
+.sheet h3{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600}
+.x{background:var(--chip)}
+.pill{border:0;background:var(--chip);border-radius:22px}
+.pill[aria-pressed="true"]{background:var(--ube);color:#fff}
+.size b{font-weight:700}
+.field input{background:var(--surface-2);border:1px solid transparent;border-radius:10px}
+.field input:focus{outline:0;border-color:var(--ube);background:var(--surface)}
+.big{font-weight:700}
+.callout{border-radius:12px}
+/* full screens: shift, PIN, time clock, report */
+.panel h1{font-weight:700;font-size:28px;letter-spacing:-.01em}
+.crew button{border:2px solid transparent;box-shadow:var(--card-shadow);border-radius:12px}
+.crew button[aria-pressed="true"]{border-color:var(--ube)}
+.pad button{border:0;box-shadow:var(--card-shadow);border-radius:14px}
+.card,.kpi{border:0;box-shadow:var(--card-shadow);border-radius:12px}
+.kpi b{font-weight:700}
+.tbl th{text-transform:none;letter-spacing:0;font-size:13px}
+.tag{text-transform:none;letter-spacing:0;border-radius:999px;font-size:12px} .shot{font-size:12px}
+.tc h2{font-weight:700}
+#toast{border-radius:12px}
+.fx b{font-weight:800}
+@media (max-width:860px){ .ticket{border-radius:16px 16px 0 0} }
 </style>
 
 <div id="app">
@@ -251,7 +317,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-07.2';
+const APP_VERSION = '2026-12-08.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
