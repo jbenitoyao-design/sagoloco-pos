@@ -182,7 +182,9 @@ input.qty{font:inherit;font-size:16px;width:56px;min-height:44px;text-align:cent
 .top .tabs button{flex:0 0 auto;border-radius:0;padding:0 14px;font-weight:500;border-bottom:3px solid transparent}
 .top .tabs button:hover{color:var(--ink)}
 .top .tabs button[aria-selected="true"]{background:none;box-shadow:none;color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
-.top #out{margin-left:auto;font-size:13px}
+.top #acct{margin-left:auto;font-size:13px} .top #out{font-size:13px}
+.top #acct[aria-current="true"]{border-color:var(--accent);color:var(--ink)}
+.acctform{max-width:520px}
 .ptitle{font:600 24px/1.2 Poppins,sans-serif;margin:2px 0 12px}
 @media (max-width:760px){ .top{padding-left:calc(50vw - 50% + 16px);padding-right:calc(50vw - 50% + 16px)} .toprow{flex-wrap:wrap;gap:6px 12px;min-height:0;padding-top:10px}
   .logo img{height:30px} .topsep,.topname small{display:none} .top .tabs{order:3;flex:1 1 100%;margin:0;height:44px} .top .tabs button{flex:1 0 auto;padding:0 8px}
@@ -279,7 +281,7 @@ async function start(){
   if(st.error || menu.error){ $('app').innerHTML = '<div class="signin"><div id="body"></div></div>'; failBox($('body'), 'your stores', () => { $('body').innerHTML = '<p class="empty">Loading…</p>'; start() }, st.error || menu.error); return }
   V.stores = st.data; menu.data.forEach(m => V.menu[m.id] = m.name);
   renderShell();
-  clearInterval(timer); timer = setInterval(()=>{ if(V.tab==='sales' && V.R && V.R.live && !document.hidden) load(true) }, 60000);
+  clearInterval(timer); timer = setInterval(()=>{ if(!document.hidden) freshen() }, 60000);
   if(V.role!=='admin') cleanOldSelfies();
 }
 // 90-day rule, no exceptions: a backup to each store tablet's own daily clean-up, so photos still
@@ -345,16 +347,26 @@ async function fetchRange(from, to, cols){
 }
 // a normal shift is under 16 hours; anything open longer was almost surely never closed
 const STALE_HOURS = 16;
+// tablet silent (sim 12.03.2026): a store with an open shift whose tablet hasn't checked in for 30+ min (it checks in every 5 min
+// while the app is open) is almost surely offline. Say that, instead of "No sales yet" / "shift still open", which read like the store isn't selling.
+const SILENT_MIN = 30;
 async function loadAlerts(){
   try{
     const cut = new Date(Date.now() - STALE_HOURS*3600e3).toISOString();
-    const r = await sb.from('shifts').select('id,store_id,opened_at').is('closed_at', null).lt('opened_at', cut).order('opened_at');
+    const [r, d] = await Promise.all([
+      sb.from('shifts').select('id,store_id,opened_at').is('closed_at', null).order('opened_at'),
+      sb.from('devices').select('store_id,last_seen').order('last_seen', {ascending:false})]);
     if(r.error || !$('alerts')) return;
     const name = id => (V.stores.find(s=>s.id===id)||{name:'A store'}).name;
     const when = t => new Date(t).toLocaleString('en-PH', {timeZone:'Asia/Manila', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
-    const age = t => { const h = Math.floor((Date.now() - Date.parse(t))/3600e3); return h >= 48 ? Math.floor(h/24) + ' days' : h + ' hours' };
-    $('alerts').innerHTML = r.data.map(s => `<div class="callout" role="alert"><b>${esc(name(s.store_id))}: shift still open since ${when(s.opened_at)}</b> (${age(s.opened_at)}).
-      Sales keep landing on that old shift until it is closed. Ask the store to close it on the tablet: ⚙ Settings → Close shift.</div>`).join('');
+    const ago = t => { const m = Math.floor((Date.now() - Date.parse(t))/6e4), h = Math.floor(m/60); return h >= 48 ? Math.floor(h/24) + ' days' : h >= 1 ? h + (h===1 ? ' hour' : ' hours') : m + ' min' };
+    const seen = {}; (d.data||[]).forEach(x => { if(!seen[x.store_id]) seen[x.store_id] = x.last_seen });
+    const silent = new Set(r.data.filter(s => seen[s.store_id] && Date.now() - Date.parse(seen[s.store_id]) >= SILENT_MIN*6e4).map(s => s.store_id));
+    const quiet = [...silent].map(id => `<div class="callout" role="alert"><b>${esc(name(id))}: tablet hasn’t synced since ${when(seen[id])}</b> (${ago(seen[id])} ago).
+      Its internet is probably down. The tablet keeps selling and saves every sale; they show here once it reconnects. If it stays like this, ask the store to check the Wi-Fi or data.</div>`);
+    const old = r.data.filter(s => s.opened_at < cut && !silent.has(s.store_id)).map(s => `<div class="callout" role="alert"><b>${esc(name(s.store_id))}: shift still open since ${when(s.opened_at)}</b> (${ago(s.opened_at)}).
+      Sales keep landing on that old shift until it is closed. Ask the store to close it on the tablet: ⚙ Settings → Close shift.</div>`);
+    $('alerts').innerHTML = quiet.concat(old).join('');
   }catch(_){ /* the warning is a helper; sales still show without it */ }
 }
 const isAuthErr = e => /JWT|expired|401|invalid claim/i.test((e && (e.message || e.code)) || '');
@@ -433,20 +445,88 @@ function renderShell(){
   // Franchise Admin (11.27.2026): supply orders only
   const tabs = hq ? [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['menu','Menu & prices'],['stores','Stores & people']]
     : V.role==='admin' ? [['supplies','Supplies']] : [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['stores','Crew']];
-  if(!tabs.some(t=>t[0]===V.tab)) V.tab = tabs[0][0];
-  const title = (tabs.find(t=>t[0]===V.tab)||tabs[0])[1];
+  if(V.tab!=='account' && !tabs.some(t=>t[0]===V.tab)) V.tab = tabs[0][0];
+  const title = V.tab==='account' ? 'My account' : (tabs.find(t=>t[0]===V.tab)||tabs[0])[1];
   const name = V.role==='franchisee' ? 'Partner Portal' : 'HQ';
   const sub = V.role==='franchisee' ? (V.stores.length===1 ? V.stores[0].name : V.stores.length + ' stores') : V.role==='admin' ? 'Supply orders' : 'All stores';
   $('app').innerHTML = `<header class="top"><div class="toprow"><span class="logo"><img src="/hq/logo.png" alt="Sago Loco" width="118" height="36"></span>
       <span class="topsep"></span><div class="topname">${name}<small>${esc(sub)}</small></div>
       <div class="tabs" role="tablist">${tabs.map(([k,l])=>{ const sh = {'Menu & prices':'Menu','Stores & people':'Stores','Attendance':'Time'}[l]; return `<button role="tab" data-tab="${k}" aria-selected="${V.tab===k}" aria-label="${esc(l)}">${sh ? `<span class="lg">${esc(l)}</span><span class="sm">${esc(sh)}</span>` : esc(l)}</button>` }).join('')}</div>
-      <button class="btn" id="out">Sign out</button></div></header>
+      <button class="btn" id="acct" ${V.tab==='account'?'aria-current="true"':''}>My account</button><button class="btn" id="out">Sign out</button></div></header>
     <h1 class="ptitle">${esc(title)}</h1>
     <div id="view"></div>`;
   $('out').onclick = async () => { clearInterval(timer); await sb.auth.signOut(); renderSignin() };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if(V.tab===b.dataset.tab && V.tab==='stores'){ P.sel = null } V.tab = b.dataset.tab; renderShell() });
-  if(V.tab==='menu') showMenu(); else if(V.tab==='supplies') showSupplies(); else if(V.tab==='stores') showStores(); else if(V.tab==='time') showTime(); else showSales();
+  $('acct').onclick = () => { V.tab = 'account'; renderShell() };
+  if(V.tab==='account') showAccount(); else if(V.tab==='menu') showMenu(); else if(V.tab==='supplies') showSupplies(); else if(V.tab==='stores') showStores(); else if(V.tab==='time') showTime(); else showSales();
 }
+// ---------- My account (B-33, v22, 12.07.2026) ----------
+// Logins are HQ-made (e.g. aft@sagoloco.com, not a real inbox), so the person types where reports go,
+// plus contact name + mobile, and changes their own password. Reference: UTAK Settings → Business Details + Password.
+const AC = {msg:'', pmsg:''};
+const emailOk = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e);
+const mobileOk = m => { m = m.replace(/[\s\-()]/g,'').replace(/^\+?63(?=9)/,'0'); return m==='' || /^09\d{9}$/.test(m) };
+async function showAccount(){
+  if(!$('view')) return;
+  $('view').innerHTML = `<p class="empty">Loading…</p>`;
+  let me, pr;
+  try{
+    const { data:{ session } } = await sb.auth.getSession(); me = session && session.user;
+    if(!me) throw new Error(NET);
+    const r = await sb.from('profiles').select('name,mobile,report_emails').eq('user_id', me.id).maybeSingle();
+    if(r.error) throw new Error(NET); pr = r.data || {};
+  }catch(e){ failBox($('view'), 'your account', showAccount, e); return }
+  const fr = V.role==='franchisee';
+  $('view').innerHTML = `<div class="acctform">
+    <div class="card"><h2>Your details</h2>
+      ${AC.msg ? `<div class="okmsg">${esc(AC.msg)}</div>` : ''}
+      <div class="field"><label>Login</label><div><b>${esc(me.email)}</b></div><small class="muted">Made by Sago Loco HQ. Use it with your password to sign in. It can’t be changed here.</small></div>
+      <div class="field"><label for="a_name">Contact person</label><input id="a_name" autocomplete="name" maxlength="80" value="${esc(pr.name||'')}"><small class="muted">The name HQ sees for this login.</small></div>
+      <div class="field"><label for="a_rep">Emails for reports</label><input id="a_rep" inputmode="email" autocomplete="email" placeholder="you@gmail.com, partner@gmail.com" value="${esc((pr.report_emails||[]).join(', '))}">
+        <small class="muted">${fr ? 'Sales reports and alerts for your store go to these addresses. They can be different from your login.' : 'Reports and alerts go to these addresses.'} Up to 5, separated by commas. Gmail works best; if a report doesn’t arrive, check Spam and Promotions. Daily report emails are coming soon; these are the addresses they’ll use.</small></div>
+      <div class="field"><label for="a_mob">Mobile number</label><input id="a_mob" type="tel" inputmode="tel" autocomplete="tel" placeholder="0917 123 4567" value="${esc(pr.mobile||'')}"><small class="muted">For text alerts, like unusual voids.</small></div>
+      <div id="a_err"></div><button class="primary" id="a_save">Save details</button></div>
+    <div class="card"><h2>Change password</h2>
+      ${AC.pmsg ? `<div class="okmsg">${esc(AC.pmsg)}</div>` : ''}
+      <div class="field"><label for="p_old">Current password</label><input id="p_old" type="password" autocomplete="current-password"></div>
+      <div class="field"><label for="p_new">New password</label><input id="p_new" type="password" autocomplete="new-password"><small class="muted">At least 8 characters.</small></div>
+      <div class="field"><label for="p_new2">New password again</label><input id="p_new2" type="password" autocomplete="new-password"></div>
+      <label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="p_show"> Show passwords</label>
+      <div id="p_err"></div><button class="primary" id="p_save">Change password</button>
+      <p class="muted" style="font-size:13px">This signs you out on your other phones and computers. Forgot your current password? Message Sago Loco HQ for a new setup link.</p></div>
+    </div>`;
+  AC.msg = ''; AC.pmsg = '';
+  const err = (id, m) => { $(id).innerHTML = m ? `<div class="callout">${esc(m)}</div>` : '' };
+  const run = (btn, label, fn) => { btn.onclick = async () => { const t = btn.textContent; btn.disabled = true; btn.textContent = label;
+    try{ await fn() }catch(e){ err(btn.id==='a_save'?'a_err':'p_err', e.message || NET); btn.disabled = false; btn.textContent = t } } };
+  $('p_show').onchange = e => ['p_old','p_new','p_new2'].forEach(i => $(i).type = e.target.checked ? 'text' : 'password');
+  run($('a_save'), 'Saving…', async () => {
+    err('a_err','');
+    const name = $('a_name').value.trim(), rep = $('a_rep').value.trim(), mob = $('a_mob').value.trim();
+    const list = rep.split(/[\s,;]+/).filter(Boolean), bad = list.find(e => !emailOk(e));
+    if(bad) throw new Error(`Check “${bad}”. Each email should look like name@gmail.com, separated by commas.`);
+    if(new Set(list.map(e=>e.toLowerCase())).size > 5) throw new Error('Up to 5 report emails.');
+    if(!mobileOk(mob)) throw new Error('Check the mobile number. It should look like 0917 123 4567.');
+    const r = await sb.rpc('update_my_account', {p_name:name, p_report_emails:list.join(','), p_mobile:mob});
+    if(r.error) throw new Error(/fetch|network/i.test(r.error.message||'') ? NET : /Mobile number/.test(r.error.message||'') ? 'Check the mobile number. It should look like 0917 123 4567.' : /report email/i.test(r.error.message||'') ? 'Check the report emails.' : 'Couldn’t save. Try again, or message HQ.');
+    AC.msg = 'Saved.'; showAccount();
+  });
+  run($('p_save'), 'Changing…', async () => {
+    err('p_err','');
+    const o = $('p_old').value, n = $('p_new').value, n2 = $('p_new2').value;
+    if(!o) throw new Error('Type your current password.');
+    if(n.length < 8) throw new Error('The new password needs at least 8 characters.');
+    if(n !== n2) throw new Error('The two new passwords don’t match.');
+    if(n === o) throw new Error('The new password is the same as the current one.');
+    const chk = await sb.auth.signInWithPassword({email: me.email, password: o});   // proves it's really them
+    if(chk.error) throw new Error(/fetch|network/i.test(chk.error.message||'') ? NET : 'The current password is wrong.');
+    const up = await sb.auth.updateUser({password: n});
+    if(up.error) throw new Error(/fetch|network/i.test(up.error.message||'') ? NET : /weak|short|characters/i.test(up.error.message||'') ? 'Pick a longer, harder password.' : 'Couldn’t change the password. Try again, or message HQ.');
+    try{ await sb.auth.signOut({scope:'others'}) }catch(_){}   // other devices must sign in again
+    AC.pmsg = 'Password changed. Use the new one next time you sign in.'; showAccount();
+  });
+}
+
 function showSales(){
   const opts = V.stores.length > 1 ? `<option value="all">All stores</option>` : '';
   $('view').innerHTML = `<div class="filters">
@@ -461,7 +541,7 @@ function showSales(){
   $('store').value = V.store;
   $('store').onchange = e => { V.store = e.target.value; resetSel(); load() };
   document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => {
-    if(V.period === b.dataset.period) return;
+    if(V.period === b.dataset.period){ freshen(); return }
     const R = range(); V.period = b.dataset.period; V.bd = null;
     if(V.period==='custom'){ V.from = R.from; V.to = addDays(R.to,-1) } else if(V.date > phDate()) V.date = phDate();
     document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', x.dataset.period===V.period));
@@ -880,7 +960,7 @@ function openDownload(){
 
 // ---------- menu & prices (HQ only; the database refuses edits from anyone else) ----------
 // Nothing is ever deleted: past sales point at these items. "Hide from menu" takes it off the tablets.
-const M = {drinks:[], toppings:[], promos:[], msg:''};
+const M = {drinks:[], toppings:[], promos:[], msg:'', lists:null, plD:[], plT:[], users:[], pl:''};   // lists null = price lists not set up in the database yet
 const LOCKED_PROMO = 'scpwd';   // Senior/PWD 20% is set by law
 const slug = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40) || 'item';
 const newId = (name, list) => { let b = slug(name), id = b, i = 2; while(list.some(x=>x.id===id)) id = b + '-' + i++; return id };
@@ -899,6 +979,7 @@ async function showMenu(){
   if(d.error || t.error || p.error){ $('view').innerHTML = `<div class="callout">Couldn’t load the menu. Check the internet and try again.</div>`; return }
   M.drinks = d.data; M.toppings = t.data; M.promos = p.data;
   M.drinks.forEach(m => V.menu[m.id] = m.name);
+  await loadPriceLists();
   renderMenu();
 }
 // look-only register: hands the published menu to pos.sagoloco.com/?preview and shows it INSIDE this page (C-27, 12.02.2026).
@@ -907,7 +988,9 @@ async function showMenu(){
 // The preview never connects to the database, so it can't touch a store's open shift.
 async function openPreview(){
   const sts = V.stores || [], st = sts.find(x => x.code==='KRH') || sts[0];
-  try{ localStorage.setItem('slpos.preview.catalog', JSON.stringify({menu:M.drinks, toppings:M.toppings, promos:M.promos, store:{name:st ? st.name : 'Preview', vat_registered:false}})) }catch(_){}
+  const L = M.pl && (M.lists||[]).find(l=>l.id===M.pl);
+  const prices = L ? {id:L.id, name:L.name, drinks:M.plD.filter(x=>x.list_id===L.id), toppings:M.plT.filter(x=>x.list_id===L.id)} : null;
+  try{ localStorage.setItem('slpos.preview.catalog', JSON.stringify({menu:M.drinks, toppings:M.toppings, promos:M.promos, prices, store:{name:st ? st.name : 'Preview', vat_registered:false}})) }catch(_){}
   closePreview();
   const box = document.createElement('div'); box.id = 'pvBox';
   box.style.cssText = 'position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--bg)';
@@ -937,14 +1020,16 @@ async function pvInfo(st){
   if($('pvInfo')) $('pvInfo').innerHTML = `App ${esc(mine)} · today’s published menu · nothing is saved${tab}`;
 }
 function renderMenu(){
+  if(M.pl && M.lists && M.lists.some(l=>l.id===M.pl)) return renderListMenu();
+  M.pl = '';
   const series = [...new Set(M.drinks.map(d=>d.series))];
   const drinkRow = d => `<button class="item ${d.active?'':'off'}" data-edit="drink" data-id="${esc(d.id)}">
-      <div><div class="nm">${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}</div>
+      <div><div class="nm">${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}${d.standard===false?'<span class="tag">Price lists only</span>':''}</div>
       <div class="pr num">${priceTxt(d.sizes)}</div>
       <div class="pr num">${d.delivery ? 'Grab: ' + priceTxt(d.delivery) : 'Not on Grab'}</div>
       <div class="pr num">${d.panda ? 'Foodpanda: ' + priceTxt(d.panda) : 'Not on Foodpanda'}</div></div><span class="chev">›</span></button>`;
   $('view').innerHTML = `
-    ${M.msg ? `<div class="okmsg">${esc(M.msg)}</div>` : ''}
+    ${M.msg ? `<div class="okmsg">${esc(M.msg)}</div>` : ''}${plPicker()}
     <div class="filters"><p class="muted" style="margin:0;flex:1 1 300px">Changes reach the store tablets within 5 minutes. Every change is logged with who made it.</p>
       <button class="btn" id="xl_down">⬇ Download menu (Excel)</button><button class="btn" id="xl_tpl">⬇ Blank template</button><button class="btn" id="xl_up">⬆ Upload from Excel</button><button class="btn" id="pv_open" title="Shows the crew’s register screen, same app and menu as the store tablet. Look-only: nothing is saved or sent to the store.">👁 See the register</button></div>
     <div class="cols"><div>
@@ -965,6 +1050,172 @@ function renderMenu(){
     try{ await downloadMenu(blank) }catch(_){ alert('Couldn’t make the Excel file. Check the internet and try again.') } b.disabled = false; b.textContent = t } };
   dl('xl_down', false); dl('xl_tpl', true); $('xl_up').onclick = openMenuUpload;
   $('pv_open').onclick = openPreview;
+  bindPlPicker();
+}
+
+// ---------- price lists (B-32, v21, 12.07.2026) ----------
+// One menu; a price list changes only prices, and stores only what differs from Standard (blank = Standard).
+// Each store follows one list (stores.price_list_id; blank = Standard). Only HQ edits.
+async function loadPriceLists(){
+  try{
+    const [l, d, t, s] = await Promise.all([
+      sb.from('price_lists').select('*').order('name'),
+      sb.from('price_list_drinks').select('*'),
+      sb.from('price_list_toppings').select('*'),
+      sb.from('stores').select('id,name,active,price_list_id').order('name')
+    ]);
+    if(l.error || d.error || t.error || s.error){ M.lists = null; return }
+    M.lists = l.data; M.plD = d.data; M.plT = t.data; M.users = s.data;
+  }catch(_){ M.lists = null }
+}
+const plName = id => { const l = (M.lists||[]).find(x=>x.id===id); return l ? l.name : 'Standard' };
+const plUsers = id => M.users.filter(x => (x.price_list_id||'') === (id||'') && x.active).map(x=>x.name);
+const usedBy = id => { const u = plUsers(id); return u.length ? 'Used by ' + u.join(', ') : 'No open store uses it yet' };
+function plPicker(){
+  if(!M.lists) return '';
+  return `<div class="filters"><label for="pl_pick"><b>Prices for</b></label><select id="pl_pick" style="flex:0 1 260px">
+      <option value="" ${!M.pl?'selected':''}>Standard</option>
+      ${M.lists.map(l=>`<option value="${esc(l.id)}" ${M.pl===l.id?'selected':''}>${esc(l.name)}${l.active?'':' (off)'}</option>`).join('')}
+      <option value="__new">+ New price list…</option></select>
+    <span class="muted" style="font-size:14px">${esc(usedBy(M.pl))}</span></div>`;
+}
+function bindPlPicker(){
+  const sel = $('pl_pick'); if(!sel) return;
+  sel.onchange = () => { if(sel.value==='__new'){ sel.value = M.pl; newListForm(); return } M.pl = sel.value; renderMenu() };
+}
+function newListForm(l){
+  const isNew = !l;
+  openSheet(isNew ? 'New price list' : 'Rename price list', `
+    <div class="field"><label for="f_pl">Name</label><input id="f_pl" autocomplete="off" maxlength="40" placeholder="e.g. Mall" value="${esc(l?l.name:'')}">
+      <small>${isNew ? 'It starts with every price the same as Standard. Then change only the prices that differ, and pick this list for the stores in HQ → Stores.' : 'Stores using it keep using it.'}</small></div>
+    <button class="primary" id="f_save">${isNew ? 'Create' : 'Save'}</button>`);
+  $('f_pl').focus();
+  busy($('f_save'), 'Saving…', async () => {
+    const name = $('f_pl').value.trim();
+    if(!name) throw new Error('Enter a name, like Mall.');
+    if(name.toLowerCase()==='standard' || M.lists.some(x => x.name.toLowerCase()===name.toLowerCase() && (!l || x.id!==l.id))) throw new Error(`There is already a list called ${name}. Pick another name.`);
+    const r = isNew ? await sb.from('price_lists').insert({id:newId(name, M.lists), name}).select() : await sb.from('price_lists').update({name}).eq('id', l.id).select();
+    if(r.error || !r.data || !r.data.length) throw new Error(r.error && /fetch|network/i.test(r.error.message||'') ? NET : 'Couldn’t save. Only HQ logins can change prices.');
+    M.pl = r.data[0].id; M.msg = isNew ? `${name} created. Every price is the same as Standard until you change it.` : 'Renamed.';
+    closeEditor(); showMenu();
+  });
+}
+// a drink's prices in this list, per app: {sizes:{T:85}, delivery:{...}, panda:{...}}
+const plDrink = id => M.plD.find(x=>x.list_id===M.pl && x.menu_item_id===id) || {};
+const stdSold = id => { const d = M.drinks.find(x=>x.id===id); return !d || d.standard!==false };
+const soldOn = id => { const o = plDrink(id); return o.sold!=null ? !!o.sold : stdSold(id) };
+const plTop = id => { const r = M.plT.find(x=>x.list_id===M.pl && x.topping_id===id); return r ? +r.price : null };
+const PL_APPS = [['sizes','Walk-in','sizes'],['delivery','Grab','delivery'],['panda','Foodpanda','panda']];
+function plPriceTxt(std, o){
+  if(!std) return '';
+  return ['R','T','G'].filter(k=>std[k]!=null).map(k => o && o[k]!=null && +o[k]!==+std[k] ? `<b>${k} ${peso(+o[k])}</b>` : `${k} ${peso(std[k])}`).join(' · ');
+}
+function renderListMenu(){
+  const L = M.lists.find(l=>l.id===M.pl), series = [...new Set(M.drinks.map(d=>d.series))];
+  const diffs = r => PL_APPS.reduce((n,[k]) => n + (r[k] ? Object.keys(r[k]).length : 0), 0) + (r.sold!=null && r.sold!==(stdSold(r.menu_item_id)) ? 1 : 0);
+  const nDiff = M.plD.filter(x=>x.list_id===L.id).reduce((n,r)=>n+diffs(r),0) + M.plT.filter(x=>x.list_id===L.id).length;
+  const drinkRow = d => { const o = plDrink(d.id), sold = soldOn(d.id), ch = PL_APPS.some(([k]) => o[k] && Object.keys(o[k]).length);
+    return `<button class="item ${d.active && sold?'':'off'}" data-pl="drink" data-id="${esc(d.id)}">
+      <div><div class="nm">${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}${d.active && !sold?'<span class="tag">Not sold here</span>':''}${ch?'<span class="tag good">Different price</span>':''}</div>
+      <div class="pr num">${plPriceTxt(d.sizes, o.sizes)}</div>
+      ${d.delivery ? `<div class="pr num">Grab: ${plPriceTxt(d.delivery, o.delivery)}</div>` : ''}
+      ${d.panda ? `<div class="pr num">Foodpanda: ${plPriceTxt(d.panda, o.panda)}</div>` : ''}</div><span class="chev">›</span></button>` };
+  $('view').innerHTML = `
+    ${M.msg ? `<div class="okmsg">${esc(M.msg)}</div>` : ''}${plPicker()}
+    <div class="callout" style="background:var(--surface-2);color:var(--ink)"><b>${esc(L.name)} prices${L.active?'':' · turned off'}</b><br>
+      A price in <b>bold</b> differs from Standard (${nDiff} change${nDiff===1?'':'s'} so far); every other price follows Standard, even when Standard changes later.
+      Tap a drink to change its prices or turn off <b>Sold here</b>. Sizes, toppings shown and promos come from Standard.</div>
+    <div class="filters"><button class="btn" id="pl_ren">Rename</button><button class="btn" id="pl_off">${L.active?'Turn off':'Turn back on'}</button>
+      <button class="btn" id="pv_open" title="Shows the crew’s register with these prices. Look-only: nothing is saved or sent to the store.">👁 See the register</button></div>
+    <div class="cols"><div>
+    <div class="sec"><h2>Drinks</h2></div>
+    <div class="list">${series.map(sr=>`<div class="grp">${esc(sr)}</div>${M.drinks.filter(d=>d.series===sr).map(drinkRow).join('')}`).join('')}</div>
+    </div><div>
+    <div class="sec"><h2>Toppings</h2></div>
+    <div class="list">${M.toppings.map(t=>{ const o = plTop(t.id), ch = o!=null && o!==+t.price;
+      return `<button class="item ${t.active?'':'off'}" data-pl="topping" data-id="${esc(t.id)}">
+      <div><div class="nm">${esc(t.name)}${t.active?'':'<span class="tag">Hidden</span>'}${ch?'<span class="tag good">Different price</span>':''}</div><div class="pr num">${ch ? `<b>${peso(o)}</b> · Standard ${peso(+t.price)}` : peso(+t.price)}</div></div><span class="chev">›</span></button>` }).join('')}</div>
+    <div class="sec"><h2>Promos & discounts</h2></div><p class="muted">Same for every store. Change them under Standard.</p>
+    </div></div>`;
+  M.msg = '';
+  bindPlPicker();
+  document.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => b.dataset.pl==='drink' ? plDrinkForm(b.dataset.id) : plToppingForm(b.dataset.id));
+  $('pl_ren').onclick = () => newListForm(L);
+  $('pl_off').onclick = () => {
+    const users = plUsers(L.id);
+    if(L.active && users.length){ openSheet('Turn off ' + L.name, `<p>${esc(users.join(', '))} ${users.length===1?'uses':'use'} this list. First pick another price list for ${users.length===1?'that store':'those stores'} in HQ → Stores, then turn it off.</p>`); return }
+    confirmSheet((L.active?'Turn off ':'Turn back on ') + L.name, L.active ? 'It can’t be picked for a store while it’s off. Its prices are kept.' : 'It can be picked for stores again.', L.active?'Turn off':'Turn on', async () => {
+      const r = await sb.from('price_lists').update({active:!L.active}).eq('id', L.id).select();
+      if(r.error || !r.data || !r.data.length) throw new Error('Couldn’t save. Only HQ logins can change prices.');
+      M.msg = L.name + (L.active ? ' turned off.' : ' turned back on.'); closeEditor(); showMenu();
+    });
+  };
+  $('pv_open').onclick = openPreview;
+}
+// price sheet for one drink in a list. Blank = same as Standard. Only sizes/apps Standard has are shown.
+function plDrinkForm(id){
+  const d = M.drinks.find(x=>x.id===id), o = plDrink(id), L = M.lists.find(l=>l.id===M.pl);
+  const apps = PL_APPS.filter(([k]) => d[k] && Object.keys(d[k]).length);
+  const box = (k, z) => `<div class="field"><label for="pl_${k}${z}">${SIZE[z]}</label><input id="pl_${k}${z}" class="num" inputmode="decimal" autocomplete="off"
+      placeholder="same" value="${o[k] && o[k][z]!=null ? o[k][z] : ''}"><small>Standard ${peso(d[k][z])}</small></div>`;
+  openSheet(`${d.name} · ${L.name}`, `
+    <label class="switch"><span>Sold here<br><small class="muted">Off = this drink doesn’t show on the tablets of stores using ${esc(L.name)}.${stdSold(id)?'':' Standard-price stores don’t sell it.'}</small></span><input type="checkbox" id="pl_sold" ${soldOn(id)?'checked':''}></label>
+    <p class="muted">Leave a price blank to use the Standard price. Sizes and apps come from Standard.</p>
+    ${apps.map(([k,label]) => `<div class="field"><b>${label} prices</b></div><div class="grid3">${['R','T','G'].filter(z=>d[k][z]!=null).map(z=>box(k,z)).join('')}</div>`).join('')}
+    <div id="pl_rev"></div>
+    <div class="btnrow"><button class="btn" id="pl_clear">All same as Standard</button><button class="primary" id="pl_save">Save</button></div>`);
+  $('pl_clear').onclick = () => document.querySelectorAll('#sheet input.num').forEach(i => i.value = '');
+  let plan = null;
+  busy($('pl_save'), 'Saving…', async () => {
+    if(!plan){
+      const row = {}, lines = [];
+      for(const [k,label] of apps){
+        const m = {};
+        for(const z of ['R','T','G']){ if(d[k][z]==null) continue;
+          const v = num($('pl_'+k+z).value);
+          if(Number.isNaN(v)) throw new Error('Prices must be numbers, like 85.');
+          if(v!=null && v!==+d[k][z]) m[z] = v;   // same as Standard = not stored
+          const was = o[k] && o[k][z]!=null ? +o[k][z] : +d[k][z], now = v!=null ? v : +d[k][z];
+          if(was!==now) lines.push(`${label} ${SIZE[z]}: ${peso(was)} → ${peso(now)}${v==null || v===+d[k][z] ? ' (Standard)' : ''}`);
+        }
+        row[k] = Object.keys(m).length ? m : null;
+      }
+      const sold = $('pl_sold').checked; row.sold = sold===stdSold(id) ? null : sold;
+      if(sold!==soldOn(id)) lines.unshift(sold ? 'Sold here: turn on' : 'Sold here: turn off (hidden from these stores’ tablets)');
+      if(!lines.length){ closeEditor(); return }
+      plan = {row, lines};
+      $('pl_rev').innerHTML = `<div class="review"><b>Confirm these ${esc(L.name)} prices</b><ul>${lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul><small>${esc(usedBy(L.id))}. Tablets update within 5 minutes.</small></div>`;
+      document.querySelectorAll('#sheet input').forEach(i => i.disabled = true); $('pl_clear').hidden = true;   // pl_sold included
+      $('pl_save').textContent = 'Confirm & publish'; $('pl_save').disabled = false; return;   // second tap publishes
+    }
+    const empty = PL_APPS.every(([k]) => !plan.row[k]) && plan.row.sold==null;
+    const r = empty ? await sb.from('price_list_drinks').delete().eq('list_id', L.id).eq('menu_item_id', id).select()
+      : await sb.from('price_list_drinks').upsert(Object.assign({list_id:L.id, menu_item_id:id, sizes:null, delivery:null, panda:null, sold:null}, plan.row)).select();
+    if(r.error || (!empty && (!r.data || !r.data.length))) throw new Error(r.error && /fetch|network/i.test(r.error.message||'') ? 'No internet. Nothing was changed; try again.' : 'Couldn’t save. Only HQ logins can change prices.');
+    M.msg = `Saved: ${d.name} (${L.name}). Tablets update within 5 minutes.`; closeEditor(); showMenu();
+  });
+}
+function plToppingForm(id){
+  const t = M.toppings.find(x=>x.id===id), o = plTop(id), L = M.lists.find(l=>l.id===M.pl);
+  openSheet(`${t.name} · ${L.name}`, `
+    <div class="field"><label for="pl_tp">Price</label><input id="pl_tp" class="num" inputmode="decimal" autocomplete="off" placeholder="same" value="${o!=null?o:''}">
+      <small>Standard ${peso(+t.price)}. Leave blank to use it.</small></div>
+    <div id="pl_rev"></div><button class="primary" id="pl_save">Save</button>`);
+  let plan = null;
+  busy($('pl_save'), 'Saving…', async () => {
+    if(!plan){
+      const v = num($('pl_tp').value); if(Number.isNaN(v)) throw new Error('Enter the price, like 15.');
+      const keep = v!=null && v!==+t.price ? v : null, was = o!=null ? o : +t.price, now = keep!=null ? keep : +t.price;
+      if(was===now && (o!=null)===(keep!=null)){ closeEditor(); return }
+      plan = {keep};
+      $('pl_rev').innerHTML = `<div class="review"><b>Confirm this ${esc(L.name)} price</b><ul><li>${esc(t.name)}: ${peso(was)} → ${peso(now)}${keep==null?' (Standard)':''}</li></ul><small>${esc(usedBy(L.id))}.</small></div>`;
+      $('pl_tp').disabled = true; $('pl_save').textContent = 'Confirm & publish'; $('pl_save').disabled = false; return;
+    }
+    const r = plan.keep==null ? await sb.from('price_list_toppings').delete().eq('list_id', L.id).eq('topping_id', id).select()
+      : await sb.from('price_list_toppings').upsert({list_id:L.id, topping_id:id, price:plan.keep}).select();
+    if(r.error || (plan.keep!=null && (!r.data || !r.data.length))) throw new Error(r.error && /fetch|network/i.test(r.error.message||'') ? 'No internet. Nothing was changed; try again.' : 'Couldn’t save. Only HQ logins can change prices.');
+    M.msg = `Saved: ${t.name} (${L.name}). Tablets update within 5 minutes.`; closeEditor(); showMenu();
+  });
 }
 
 // ---- editor sheet ----
@@ -994,7 +1245,8 @@ function drawEditor(){
       <div class="grid3">${['R','T','G'].map(k=>box('d',k,dl)).join('')}</div>
       <div class="field"><b>Foodpanda prices</b><small>Leave all blank if it isn’t sold on Foodpanda.</small></div>
       <div class="grid3">${['R','T','G'].map(k=>box('p',k,pd)).join('')}</div>
-      <label class="switch"><span>On the menu<br><small class="muted">Off = hidden from the tablets, past sales kept</small></span><input type="checkbox" id="e_active" ${!row||row.active?'checked':''}></label>`;
+      <label class="switch"><span>On the menu<br><small class="muted">Off = hidden from the tablets, past sales kept</small></span><input type="checkbox" id="e_active" ${!row||row.active?'checked':''}></label>
+      ${M.lists && M.lists.length ? `<label class="switch"><span>Sold at Standard-price stores<br><small class="muted">${esc(plUsers('').join(', ') || 'No open store')}. Off = only at stores whose price list turns it on (HQ → Menu & prices → Prices for).</small></span><input type="checkbox" id="e_std" ${!row||row.standard!==false?'checked':''}></label>` : ''}`;
   } else if(kind==='topping'){
     body = `<div class="field"><label for="e_name">Topping name</label><input id="e_name" autocomplete="off" value="${esc(row?row.name:'')}"></div>
       <div class="field"><label for="e_price">Price</label><input id="e_price" class="num" inputmode="decimal" autocomplete="off" value="${row?+row.price:''}"></div>
@@ -1048,6 +1300,7 @@ function checkEdit(){
       if(a!=null) w[k] = a; if(b!=null) d[k] = b; if(c!=null) p[k] = c }
     if(!Object.keys(w).length){ ED.err = 'Enter at least one walk-in price.'; drawEditor(); return }
     data.series = series; data.sizes = w;
+    if(f.e_std!==undefined){ data.standard = !!f.e_std; if(row ? (row.standard!==false)!==data.standard : !data.standard) lines.push(data.standard ? 'Sold at Standard-price stores' : 'Not sold at Standard-price stores (price lists only)') }
     data.delivery = Object.keys(d).length ? d : null;   // "delivery" column = Grab prices
     data.panda = Object.keys(p).length ? p : null;
     const was = (o, k) => o && o[k]!=null ? o[k] : null, pz = v => v!=null ? peso(v) : 'none';
@@ -1271,7 +1524,7 @@ function showMenuPlan(plan){
 // Logins are made by the "hq-people" server function (it holds the admin key; this page never does).
 // Stores and crew are written straight to the database, whose access rules allow HQ (any store) and
 // a franchisee (own stores, crew only). Nothing is deleted: people and stores are turned off instead.
-const P = {stores:[], crew:[], people:[], pin:{}, sel:null, msg:''};
+const P = {stores:[], crew:[], people:[], pin:{}, sel:null, msg:'', lists:null};
 const NET = 'Couldn’t reach the server. Check the internet and try again.';
 async function hqCall(action, body){
   let r;
@@ -1291,7 +1544,7 @@ async function showStores(){
   const hq = V.role==='hq';
   try{
     const [st, cr, pp, dv, lv] = await Promise.all([
-      sb.from('stores').select('id,code,name,address,company_owned,vat_registered,active').order('name'),
+      sb.from('stores').select('*').order('name'),   // * so the page still works on a database before v21 (no price_list_id yet)
       sb.from('crew').select('id,store_id,name,active').order('name'),
       hq ? hqCall('people') : Promise.resolve({people:[]}),
       sb.from('devices').select('*').then(r => r.data || [], () => []),
@@ -1299,6 +1552,7 @@ async function showStores(){
       fetch('/index.html', {cache:'no-store'}).then(r => r.text()).then(t => (t.match(/APP_VERSION = '([^']+)'/)||[])[1] || null).catch(() => null)
     ]);
     P.devices = dv; P.latest = lv;
+    if(hq){ const pl = await sb.from('price_lists').select('id,name,active').order('name'); P.lists = pl.error ? null : pl.data }
     if(st.error || cr.error) throw new Error(NET);
     P.stores = st.data.sort((a,b)=>(b.active-a.active) || a.name.localeCompare(b.name));
     P.crew = cr.data; P.people = pp.people || [];
@@ -1372,7 +1626,7 @@ function renderStore(el){
   const kv = (k,v) => `<div class="row"><span class="l muted">${k}</span><span class="r">${esc(v)}</span></div>`;
 
   const details = `<div class="card" id="store-details"><h2>${esc(s.name)} <span class="tag">${esc(s.code)}</span>${s.active?'':'<span class="tag">Closed</span>'}</h2><div class="rows">
-      ${kv('Address', s.address || '—')}${kv('Type', s.company_owned ? 'Company-owned' : 'Franchise')}${kv('Tax', s.vat_registered ? 'VAT-registered' : 'Non-VAT')}</div>
+      ${kv('Address', s.address || '—')}${kv('Type', s.company_owned ? 'Company-owned' : 'Franchise')}${kv('Tax', s.vat_registered ? 'VAT-registered' : 'Non-VAT')}${hq && P.lists ? kv('Prices', ((P.lists.find(l=>l.id===s.price_list_id)||{}).name) || 'Standard') : ''}</div>
       ${hq ? `<button class="btn" id="editStore">Edit details</button>` : ''}</div>`;
 
   const frCard = !hq ? '' : `<div class="card" id="store-franchisee"><h2>Franchisee login</h2>
@@ -1763,6 +2017,8 @@ function storeForm(s){
     <div class="field"><label for="f_addr">Address</label><input id="f_addr" autocomplete="off" value="${esc(s&&s.address?s.address:'')}"></div>
     <div class="field"><label for="f_type">Type</label><select id="f_type"><option value="fr" ${s&&!s.company_owned?'selected':''}>Franchise</option><option value="co" ${s&&s.company_owned?'selected':''}>Company-owned</option></select></div>
     <label class="switch"><span>VAT-registered store<br><small class="muted">Most small stores are non-VAT. This changes how Senior/PWD discounts are worked out.</small></span><input type="checkbox" id="f_vat" ${s&&s.vat_registered?'checked':''}></label>
+    ${P.lists && (P.lists.length || (s && s.price_list_id)) ? `<div class="field"><label for="f_pl">Price list</label><select id="f_pl"><option value="">Standard</option>${P.lists.filter(l => l.active || (s && s.price_list_id===l.id)).map(l=>`<option value="${esc(l.id)}" ${s&&s.price_list_id===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
+      <small>The prices this store’s tablet charges. Make or change lists in HQ → Menu & prices.</small></div>` : ''}
     ${isNew ? '' : `<label class="switch"><span>Store is open<br><small class="muted">Closed stores move to the bottom of the list. Past sales stay.</small></span><input type="checkbox" id="f_open" ${s.active?'checked':''}></label>`}
     <button class="primary" id="f_save">${isNew ? 'Add store' : 'Save'}</button>`);
   let touched = !isNew;
@@ -1774,6 +2030,7 @@ function storeForm(s){
     if(isNew && P.stores.some(x=>x.code.toUpperCase()===code)) throw new Error(`${code} is already used by ${P.stores.find(x=>x.code.toUpperCase()===code).name}. Pick another code.`);
     const data = {name, address: $('f_addr').value.trim() || null, company_owned: $('f_type').value==='co', vat_registered: $('f_vat').checked};
     if(!isNew) data.active = $('f_open').checked; else data.code = code;
+    if($('f_pl')) data.price_list_id = $('f_pl').value || null;
     const r = isNew ? await sb.from('stores').insert(data).select() : await sb.from('stores').update(data).eq('id', s.id).select();
     if(r.error || !r.data || !r.data.length) throw new Error(r.error && r.error.code==='23505' ? 'That short code is already used. Pick another.' : r.error && /fetch|network/i.test(r.error.message||'') ? NET : 'Couldn’t save. Only HQ logins can add or change stores.');
     P.sel = r.data[0].id;
@@ -1917,7 +2174,16 @@ function toast(msg){
 }
 window.addEventListener('error', e => { if(e.filename && !e.filename.includes(location.host)) return; console.error(e.error || e.message); toast('Part of this page didn’t work.') });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); if(!isAuthErr(e.reason)) toast('Part of this page didn’t work.') });
-document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && V.role && V.tab==='sales' && V.R && V.R.live) load(true) });
+// page left open overnight (sim 12.03.2026): if it was showing today, move it to the new today instead of staying on yesterday
+let shownToday = phDate();
+function freshen(){
+  if(!V.role || V.tab!=='sales') return;
+  const t = phDate();
+  if(t !== shownToday){ const was = shownToday; shownToday = t;
+    if(V.period!=='custom' && V.date===was){ V.date = t; resetSel(); drawDatebox(); load(); return } }
+  if(V.R && V.R.live) load(true);
+}
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) freshen() });
 const setupToken = (location.hash.match(/[#&]setup=([^&]+)/) || [])[1];
 if(setupToken) sb.auth.signOut({scope:'local'}).finally(() => renderSetPassword(decodeURIComponent(setupToken)));
 else start().catch(()=>renderSignin('Couldn’t reach the server. Check the internet and try again.'));
