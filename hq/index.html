@@ -486,14 +486,15 @@ async function showAccount(){
         <small class="muted">${fr ? 'Sales reports and alerts for your store go to these addresses. They can be different from your login.' : 'Reports and alerts go to these addresses.'} Up to 5, separated by commas. Gmail works best; if a report doesn’t arrive, check Spam and Promotions. Daily report emails are coming soon; these are the addresses they’ll use.</small></div>
       <div class="field"><label for="a_mob">Mobile number</label><input id="a_mob" type="tel" inputmode="tel" autocomplete="tel" placeholder="0917 123 4567" value="${esc(pr.mobile||'')}"><small class="muted">For text alerts, like unusual voids.</small></div>
       <div id="a_err"></div><button class="primary" id="a_save">Save details</button></div>
-    <div class="card"><h2>Change password</h2>
+    <form class="card" id="p_form" onsubmit="return false"><h2>Change password</h2>
       ${AC.pmsg ? `<div class="okmsg">${esc(AC.pmsg)}</div>` : ''}
+      <input type="email" name="username" autocomplete="username" value="${esc(me.email)}" readonly hidden>
       <div class="field"><label for="p_old">Current password</label><input id="p_old" type="password" autocomplete="current-password"></div>
       <div class="field"><label for="p_new">New password</label><input id="p_new" type="password" autocomplete="new-password"><small class="muted">At least 8 characters.</small></div>
       <div class="field"><label for="p_new2">New password again</label><input id="p_new2" type="password" autocomplete="new-password"></div>
       <label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="p_show"> Show passwords</label>
-      <div id="p_err"></div><button class="primary" id="p_save">Change password</button>
-      <p class="muted" style="font-size:13px">This signs you out on your other phones and computers. Forgot your current password? Message Sago Loco HQ for a new setup link.</p></div>
+      <div id="p_err"></div><button type="button" class="primary" id="p_save">Change password</button>
+      <p class="muted" style="font-size:13px">This signs you out on your other phones and computers. Forgot your current password? Message Sago Loco HQ for a new setup link.</p></form>
     </div>`;
   AC.msg = ''; AC.pmsg = '';
   const err = (id, m) => { $(id).innerHTML = m ? `<div class="callout">${esc(m)}</div>` : '' };
