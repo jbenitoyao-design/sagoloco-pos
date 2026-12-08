@@ -11,7 +11,7 @@
 :root{
   --bg:#F4F3F6; --surface:#FFFFFF; --surface-2:#ECEAF0; --ink:#251C2E; --muted:#6B6475; --line:#DEDAE4;
   --accent:#F2A20C; --accent-ink:#251C2E; --hi:#6B3FA0; --hi-ink:#FFFFFF; --ube:#6B3FA0; --good:#1E8549; --bad:#C2412D; --good-bg:#E3F3E9; --bad-bg:#FBE7E3;
-  --s-mango:#E99A06; --s-ube:#7B4BB5; --s-classic:#23968A; --s-ova:#8A5A3C; --s-kitkat:#D3392F; --s-cafe:#6F4E37;
+  --s-mango:#E99A06; --s-ube:#7B4BB5; --s-classic:#23968A; --s-ova:#8A5A3C; --s-kitkat:#D3392F; --s-cafe:#5A6B7B;
   --shadow:0 10px 40px rgba(37,28,46,.18);
   --f-display:"Bricolage Grotesque","Avenir Next",system-ui,sans-serif;
   --f-body:"Figtree",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -20,13 +20,13 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#141118; --surface:#1E1A24; --surface-2:#2A2432; --ink:#F2EEF6; --muted:#A99FB3; --line:#383040;
   --accent:#F5B23A; --accent-ink:#1A1420; --hi:#B892E6; --hi-ink:#1A1420; --ube:#B892E6; --good:#55C987; --bad:#F27560; --good-bg:#183324; --bad-bg:#3A1C17;
-  --s-mango:#F5B23A; --s-ube:#A97FE0; --s-classic:#45C0B2; --s-ova:#C08A64; --s-kitkat:#F0675C; --s-cafe:#B48B6C;
+  --s-mango:#F5B23A; --s-ube:#A97FE0; --s-classic:#45C0B2; --s-ova:#C08A64; --s-kitkat:#F0675C; --s-cafe:#9AA9B8;
   --shadow:0 10px 40px rgba(0,0,0,.5); color-scheme:dark;
 }}
 :root[data-theme="dark"]{
   --bg:#141118; --surface:#1E1A24; --surface-2:#2A2432; --ink:#F2EEF6; --muted:#A99FB3; --line:#383040;
   --accent:#F5B23A; --accent-ink:#1A1420; --hi:#B892E6; --hi-ink:#1A1420; --ube:#B892E6; --good:#55C987; --bad:#F27560; --good-bg:#183324; --bad-bg:#3A1C17;
-  --s-mango:#F5B23A; --s-ube:#A97FE0; --s-classic:#45C0B2; --s-ova:#C08A64; --s-kitkat:#F0675C; --s-cafe:#B48B6C;
+  --s-mango:#F5B23A; --s-ube:#A97FE0; --s-classic:#45C0B2; --s-ova:#C08A64; --s-kitkat:#F0675C; --s-cafe:#9AA9B8;
   --shadow:0 10px 40px rgba(0,0,0,.5); color-scheme:dark;
 }
 html,body{height:100%}
@@ -248,6 +248,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 /* drink tiles: white panels, colour stripe kept */
 .tile{border:0;box-shadow:var(--card-shadow);border-radius:12px}
 .tile b{font-weight:600;font-size:18px;letter-spacing:0}
+/* C-15 line codes (Tokyo Metro style): white badge, family colour ring, e.g. M-01 */
+.tn{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.lc{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:22px;padding:0 7px;border-radius:11px;border:3px solid var(--sc);background:var(--surface);color:var(--ink);font:700 12px/1 system-ui,-apple-system,sans-serif;letter-spacing:.02em;vertical-align:middle;white-space:nowrap}
+.tbl .lc{margin-right:6px}
 /* order panel */
 .ticket{border:0;box-shadow:var(--card-shadow);border-radius:12px}
 .t-head h2{font-weight:700;font-size:18px}
@@ -317,7 +321,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-08.2';
+const APP_VERSION = '2026-12-08.3';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -356,6 +360,10 @@ const DEMO_MENU = [
   {id:'mocha',      s:'cafe',  n:'Café Mocha Smoothie',   sizes:{R:90,T:95,G:115}, del:{T:150,G:170}}
 ];
 DEMO_MENU.forEach(d => { if(!('panda' in d)) d.panda = d.del });
+// C-15 line codes (schema v24): fixed per drink, never reused. Live mode reads menu_items.code.
+const DEMO_CODES = {'gm-classic':'M-01','gm-overload':'M-02','gm-regal':'M-03','gm-graham':'M-04','gm-oreo':'M-05','ube-cn':'U-01','ube-cp':'U-02','ube-dn':'U-03','ube-dp':'U-04',
+  zesty:'C-01',choco:'C-02',pandan:'C-03',straw:'C-04',winter:'C-05',lush:'C-06',ova:'O-01',lava:'O-02','kk-frappe':'K-01','kk-oreo':'K-02',mocha:'B-01'};
+DEMO_MENU.forEach(d => { d.code = DEMO_CODES[d.id] || null });
 const DEMO_TOPPINGS = [
   {id:'nata',n:'Nata de Coco',p:15},{id:'pearls',n:'Pearls',p:15},{id:'oreo',n:'Crushed Oreos',p:15},
   {id:'graham',n:'Crushed Graham',p:15},{id:'mallow',n:'Marshmallows',p:15},{id:'cheese',n:'Extra Cheese',p:20},{id:'chunks',n:'Mango Chunks',p:20}
@@ -382,6 +390,8 @@ const VOID_REASONS = ['Wrong item','Customer cancelled','Duplicate entry','Train
 let SERIES = SERIES_BASE.slice(), MENU = DEMO_MENU, TOPPINGS = DEMO_TOPPINGS, PROMOS = DEMO_PROMOS;
 let STORE = {name:'Karuhatan', vat:false};
 let byId = {}, topById = {}, promoById = {};
+// C-15: a drink's line badge (e.g. M-01 in the family colour); nothing if the drink has no code yet
+const lineChip = d => d && d.code ? `<span class="lc" style="--sc:var(${(SERIES.find(x=>x.id===d.s)||{c:'--s-classic'}).c})">${esc(d.code)}</span>` : '';
 function indexCatalog(){
   byId = Object.fromEntries(MENU.map(d=>[d.id,d]));
   topById = Object.fromEntries(TOPPINGS.map(t=>[t.id,t]));
@@ -397,12 +407,12 @@ function applyLiveCatalog(cat){
   // sold here? the list's own answer, else Standard's (menu_items.standard false = only where a list turns it on)
   const soldHere = r => { const o = plD[r.id]; return o && o.sold!=null ? !!o.sold : r.standard !== false };
   MENU = cat.menu.filter(r=>r.active && soldHere(r)).sort((a,b)=>a.sort-b.sort).map(r=>{ const o = plD[r.id] || {}, pd = r.panda !== undefined ? r.panda : r.delivery;   // a menu saved before Foodpanda had its own prices uses the Grab price
-    return {id:r.id, s:sid(r.series), n:r.name, sizes:over(r.sizes, o.sizes), del:over(r.delivery, o.delivery), panda:over(pd, o.panda)} });
+    return {id:r.id, code:r.code||null, s:sid(r.series), n:r.name, sizes:over(r.sizes, o.sizes), del:over(r.delivery, o.delivery), panda:over(pd, o.panda)} });
   TOPPINGS = cat.toppings.filter(t=>t.active).map(t=>({id:t.id, n:t.name, p: plT[t.id]!=null ? plT[t.id] : +t.price}));
   PROMOS = cat.promos.filter(p=>p.active).map(p=>Object.assign(p.kind==='free' ? {id:p.id, n:p.name, free:true} : p.kind==='amount' ? {id:p.id, n:p.name, amt:+p.amount} : p.kind==='upsize' ? {id:p.id, n:p.name, upsize:true} : p.kind==='freetop' ? {id:p.id, n:p.name, freetop:true} : p.kind==='mark' ? {id:p.id, n:p.name, mark:true} : {id:p.id, n:p.name, pct:+p.pct},
     // optional limits from HQ: only these drinks / only this size (e.g. Frequency reward = Tall Regal Mango)
     p.drinks && p.drinks.length ? {drinks:p.drinks} : {}, p.size ? {size:p.size} : {}));
-  STORE = {name:cat.store.name, vat:!!cat.store.vat_registered, prices: pl.name || 'Standard'};
+  STORE = {name:cat.store.name, vat:!!cat.store.vat_registered, prices: pl.name || 'Standard', line: cat.store.code && cat.store.store_no ? cat.store.code + '-' + String(cat.store.store_no).padStart(2,'0') : ''};
   indexCatalog();
 }
 indexCatalog();
@@ -621,7 +631,7 @@ async function refreshCatalog(){
   if(MODE!=='live' || !sb || !navigator.onLine) return false;
   try{
     const [st, menu, tops, promos, crew, last] = await Promise.all([
-      sb.from('stores').select('id,name,vat_registered').eq('id', S.storeId).maybeSingle(),
+      sb.from('stores').select('*').eq('id', S.storeId).maybeSingle(),   // * so it works before and after v24 (store_no)
       sb.from('menu_items').select('*'),   // * so it works before and after v21 (standard column)
       sb.from('toppings').select('id,name,price,active'),
       sb.from('promos').select('*'),
@@ -885,7 +895,7 @@ function renderGrid(){
   $('grid').innerHTML = list.map(d=>{
     const s = SERIES.find(x=>x.id===d.s) || {c:'--s-classic'}, pt = priceTable(d);
     const pr = Object.keys(pt).map(k=>`${k} <span>${pt[k]}</span>`).join(' · ');
-    return `<button class="tile" data-act="pick" data-id="${esc(d.id)}" style="--sc:var(${s.c})"><b>${esc(d.n)}</b><span class="pr num">${pr}</span></button>`;
+    return `<button class="tile" data-act="pick" data-id="${esc(d.id)}" style="--sc:var(${s.c})"><span class="tn">${lineChip(d)}<b>${esc(d.n)}</b></span><span class="pr num">${pr}</span></button>`;
   }).join('') || '<p class="empty">No drinks in this series for this order source.</p>';
 }
 function renderTicket(){
@@ -927,7 +937,7 @@ function renderPick(){
   const promos = PROMOS.filter(x => (!x.drinks || x.drinks.includes(d.id)) && (UI.ch==='walkin' || !counterOnly(x)));  // a reward for one drink shows only on that drink; counter cards only on walk-in
   const ft = pr && pr.freetop, topSum = p.tops.reduce((a,t)=>a+topById[t].p,0) - (ft ? freeTop(p.tops) : 0);
   const series = (SERIES.find(s=>s.id===d.s) || {name:''}).name;
-  showOv(`<div class="sh-top"><div><h3>${esc(series)}</h3><h2>${esc(d.n)}</h2></div><button class="x" data-act="closeov" aria-label="Close">×</button></div>
+  showOv(`<div class="sh-top"><div><h3>${lineChip(d)} ${esc(series)}</h3><h2>${esc(d.n)}</h2></div><button class="x" data-act="closeov" aria-label="Close">×</button></div>
     <div class="field"><h3>${p.edit!=null?'Changing this drink · fix add-ons or promo, then tap a size to save':up?'Free upsize · Grande at the Tall price':'Tap a size to add · add-ons or promo first if needed'}</h3>${up&&!pt.G?'<p class="hint">This drink has no Tall and Grande, so the upsize promo can’t be used on it.</p>':''}${pr&&pr.size?`<p class="hint">${esc(pr.n)}: ${SIZE_NAME[pr.size]} only.</p>`:''}${ft?`<p class="hint"><b>${esc(pr.n)}:</b> ${p.tops.length?'one topping is free'+(p.tops.length>1?' (the higher-priced one)':'')+'. The drink is full price.':'tap the topping the customer picked below. It will be free; the drink is full price.'}</p>`:''}<div class="sizes">${Object.keys(pt).map(k=>`<button class="size${k==='G'?' grande':''}" data-act="add" data-size="${k}"${p.edit!=null&&p.size===k?' aria-current="true" style="outline:3px solid currentColor;outline-offset:-3px"':''}><b>${SIZE_NAME[k]}${p.edit!=null&&p.size===k?' · now':''}</b><span class="num">${pr&&pr.free ? (topSum ? 'Free + ' + peso(topSum) : 'FREE') : peso(pt[k]+topSum)}</span>${!up&&k==='G'&&pt.T&&pt.G>pt.T?`<small class="num">Only +${peso(pt.G-pt.T)} more</small>`:''}</button>`).join('')}</div></div>
     <div class="field"><h3>Add-ons</h3><div class="pills">${TOPPINGS.map(t=>`<button class="pill" data-act="ptop" data-id="${esc(t.id)}" aria-pressed="${p.tops.includes(t.id)}">${esc(t.n)} +${t.p}</button>`).join('')}</div></div>
     <div class="field"><h3>Promo or discount</h3><div class="pills">${promos.map(x=>`<button class="pill" data-act="ppromo" data-id="${esc(x.id)}" aria-pressed="${p.promo===x.id}">${esc(x.n)}</button>`).join('')}</div></div>
@@ -1168,7 +1178,7 @@ function summary(sh){
   const mix = {}, promos = {}, sc = [];
   ok.forEach(s=>s.lines.forEach(l=>{
     const k = lineName(l), a = lineAmt(l);
-    mix[k] = mix[k] || {q:0,amt:0}; mix[k].q += l.qty; mix[k].amt += a.net;
+    mix[k] = mix[k] || {q:0,amt:0,id:l.drinkId}; mix[k].q += l.qty; mix[k].amt += a.net;
     if(l.promo){ const pn = (promoById[l.promo]||{n:l.promo}).n; promos[pn] = promos[pn] || {q:0,amt:0}; promos[pn].q += l.qty; promos[pn].amt += a.disc }
     if(l.sc) sc.push({no:s.no, type:l.sc.type, name:l.sc.name, id:l.sc.id, disc:a.disc});
   }));
@@ -1238,7 +1248,7 @@ function renderZ(sh, again){
   const rows = (o,fmt) => Object.entries(o).sort((a,b)=>(b[1].amt??b[1])-(a[1].amt??a[1])).map(fmt).join('');
   const chN = id => (CHANNELS.find(c=>c.id===id)||{n:id}).n, payN = {cash:'Cash',gcash:'GCash',grab:'Grab',panda:'Foodpanda'};
   showScreen(`<div class="panel">
-    <div><h3 class="eyebrow">Z report · ${esc(STORE.name)} · ${new Date(sh.openedAt).toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})}</h3>
+    <div><h3 class="eyebrow">Z report · ${esc(STORE.name)}${STORE.line?' '+esc(STORE.line):''} · ${new Date(sh.openedAt).toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})}</h3>
       <h1>${esc(crewName(sh.crewId))}’s shift</h1><p class="hint">${fmtTime(sh.openedAt)} – ${fmtTime(sh.closedAt)} · Internal record, not an official invoice${again?' · Reopened copy':''}</p></div>
     <div class="kpis num"><div class="kpi"><b>${peso(m.net)}</b><span>Net sales</span></div><div class="kpi"><b>${m.n}</b><span>Sales</span></div><div class="kpi"><b>${peso(m.n?m.net/m.n:0)}</b><span>Average sale</span></div></div>
     <div class="card num"><h3>Cash drawer</h3>
@@ -1253,7 +1263,7 @@ function renderZ(sh, again){
     <div class="card"><h3>Senior / PWD record · ${m.sc.length}</h3>${m.sc.length?`<div style="overflow-x:auto"><table class="tbl num"><thead><tr><th>Sale</th><th>Type</th><th>Name</th><th>ID no.</th><th>Discount</th></tr></thead><tbody>
       ${m.sc.map(x=>`<tr><td>#${x.no}</td><td>${x.type}</td><td>${esc(x.name)}</td><td>${esc(x.id)}</td><td>${peso(x.disc)}</td></tr>`).join('')}</tbody></table></div>`:'<span class="hint">No senior or PWD discounts</span>'}</div>
     <div class="card"><h3>Product mix</h3><div style="overflow-x:auto"><table class="tbl num"><thead><tr><th>Drink</th><th class="r">Qty</th><th>Sales</th></tr></thead><tbody>
-      ${rows(m.mix,([k,v])=>`<tr><td>${esc(k)}</td><td class="r">${v.q}</td><td>${peso(v.amt)}</td></tr>`)}</tbody></table></div></div>
+      ${rows(m.mix,([k,v])=>`<tr><td>${lineChip(byId[v.id])}${esc(k)}</td><td class="r">${v.q}</td><td>${peso(v.amt)}</td></tr>`)}</tbody></table></div></div>
     <div class="card num"><h3>Voids · ${m.voids.length}</h3>${m.voids.map(s=>`<div class="row"><span>#${s.no} · ${esc(s.void.reason)}</span><span>${peso(s.total)}</span></div>`).join('')||'<span class="hint">No voided sales</span>'}</div>
     ${again ? `<div class="acts"><button class="charge" data-act="day">Back to day total</button></div></div>` : `<div class="acts"><button class="charge" data-act="zclock">Time out / time in</button>
     <button class="btn" data-act="newshift">Open the next shift</button></div></div>`}`);

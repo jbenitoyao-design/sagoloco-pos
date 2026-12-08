@@ -286,6 +286,8 @@ table.bd tbody tr:nth-child(even) td,table.bd tbody tr:nth-child(even) td:first-
   .hero .big{font-size:34px}
   .ptitle{font-size:22px}
 }
+/* C-15 line codes (Tokyo Metro style): white badge, family colour ring, e.g. M-01 */
+.lc{display:inline-flex;align-items:center;justify-content:center;min-width:42px;height:21px;padding:0 6px;margin-right:7px;border-radius:11px;border:3px solid var(--lcc,#8A8FA3);background:var(--surface);color:var(--ink);font:700 11.5px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;letter-spacing:.02em;vertical-align:middle;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -311,7 +313,11 @@ const addDays = (d,n) => phDate(Date.parse(d+'T12:00:00+08:00') + n*864e5);
 const hourPH = iso => new Date(Date.parse(iso) + 8*36e5).getUTCHours();
 const fmtH = h => (h%12||12) + (h<12?'am':'pm');
 
-const V = {tab:'sales', stores:[], menu:{}, crew:{}, toppings:{}, promos:{}, store:'all', period:'day', date:phDate(), from:phDate(), to:phDate(),
+// C-15 line colours by family letter (same colours as the tablet). New families HQ adds later show grey until given a colour here.
+const LINE_COLOR = {M:'#E99A06', U:'#7B4BB5', C:'#23968A', O:'#8A5A3C', K:'#D3392F', B:'#5A6B7B'};
+const lineChip = code => code ? `<span class="lc" style="--lcc:${LINE_COLOR[String(code).charAt(0)]||'#8A8FA3'}">${esc(code)}</span>` : '';
+const storeLine = s => s && s.store_no ? `${s.code}-${String(s.store_no).padStart(2,'0')}` : (s ? s.code : '');
+const V = {tab:'sales', stores:[], menu:{}, mcode:{}, crew:{}, toppings:{}, promos:{}, store:'all', period:'day', date:phDate(), from:phDate(), to:phDate(),
   data:null, prev:null, sel:{}, txLimit:50, bd:null, role:null, updated:null, loading:false};
 let timer;
 
@@ -342,8 +348,8 @@ async function start(){
   if(!user){ renderSignin(); return }
   const [prof, st, menu, crew, tops, promos] = await Promise.all([
     sb.from('profiles').select('role').eq('user_id', user.id).maybeSingle(),
-    sb.from('stores').select('id,code,name').order('name'),
-    sb.from('menu_items').select('id,name'),
+    sb.from('stores').select('*').order('name'),   // * so it works before and after v24 (store_no)
+    sb.from('menu_items').select('*'),   // * so it works before and after v24 (code)
     sb.from('crew').select('id,name'),          // names for the transactions list and downloads
     sb.from('toppings').select('id,name'),
     sb.from('promos').select('id,name')
@@ -355,7 +361,7 @@ async function start(){
   V.role = prof.data.role;
   (crew.data||[]).forEach(c => V.crew[c.id] = c.name); (tops.data||[]).forEach(t => V.toppings[t.id] = t.name); (promos.data||[]).forEach(p => V.promos[p.id] = p.name);
   if(st.error || menu.error){ $('app').innerHTML = '<div class="signin"><div id="body"></div></div>'; failBox($('body'), 'your stores', () => { $('body').innerHTML = '<p class="empty">Loading…</p>'; start() }, st.error || menu.error); return }
-  V.stores = st.data; menu.data.forEach(m => V.menu[m.id] = m.name);
+  V.stores = st.data; menu.data.forEach(m => { V.menu[m.id] = m.name; V.mcode[m.id] = m.code || '' });
   renderShell();
   clearInterval(timer); timer = setInterval(()=>{ if(!document.hidden) freshen() }, 60000);
   if(V.role!=='admin') cleanOldSelfies();
@@ -764,7 +770,7 @@ function renderBody(){
   charts.hours = hb;
 
   const items = Object.entries(m.items).sort((a,b)=>b[1].q-a[1].q || b[1].net-a[1].net);
-  const itemRow = ([id,it]) => `<tr><td>${esc(V.menu[id]||id)}<div class="muted">${['R','T','G'].filter(s=>it[s]).map(s=>SIZE[s]+' '+it[s]).join(' · ')}</div></td><td class="r num">${it.q}</td><td class="r num">${peso(it.net)}</td></tr>`;
+  const itemRow = ([id,it]) => `<tr><td>${lineChip(V.mcode[id])}${esc(V.menu[id]||id)}<div class="muted">${['R','T','G'].filter(s=>it[s]).map(s=>SIZE[s]+' '+it[s]).join(' · ')}</div></td><td class="r num">${it.q}</td><td class="r num">${peso(it.net)}</td></tr>`;
   const storeRows = V.store==='all' && V.stores.length > 1 ? V.stores.map(s=>{ const x = m.stores[s.id]||{net:0,n:0};
     return `<tr><td>${esc(s.name)}</td><td class="r num">${x.n}</td><td class="r num">${peso(x.net)}</td><td class="r num muted">${pct(x.net,m.net)}%</td></tr>` }).join('') : '';
 
@@ -1069,7 +1075,7 @@ async function showMenu(){
   ]);
   if(d.error || t.error || p.error){ $('view').innerHTML = `<div class="callout">Couldn’t load the menu. Check the internet and try again.</div>`; return }
   M.drinks = d.data; M.toppings = t.data; M.promos = p.data;
-  M.drinks.forEach(m => V.menu[m.id] = m.name);
+  M.drinks.forEach(m => { V.menu[m.id] = m.name; V.mcode[m.id] = m.code || '' });
   await loadPriceLists();
   renderMenu();
 }
@@ -1115,7 +1121,7 @@ function renderMenu(){
   M.pl = '';
   const series = [...new Set(M.drinks.map(d=>d.series))];
   const drinkRow = d => `<button class="item ${d.active?'':'off'}" data-edit="drink" data-id="${esc(d.id)}">
-      <div><div class="nm">${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}${d.standard===false?'<span class="tag">Price lists only</span>':''}</div>
+      <div><div class="nm">${lineChip(d.code)}${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}${d.standard===false?'<span class="tag">Price lists only</span>':''}</div>
       <div class="pr num">${priceTxt(d.sizes)}</div>
       <div class="pr num">${d.delivery ? 'Grab: ' + priceTxt(d.delivery) : 'Not on Grab'}</div>
       <div class="pr num">${d.panda ? 'Foodpanda: ' + priceTxt(d.panda) : 'Not on Foodpanda'}</div></div><span class="chev">›</span></button>`;
@@ -1207,7 +1213,7 @@ function renderListMenu(){
   const nDiff = M.plD.filter(x=>x.list_id===L.id).reduce((n,r)=>n+diffs(r),0) + M.plT.filter(x=>x.list_id===L.id).length;
   const drinkRow = d => { const o = plDrink(d.id), sold = soldOn(d.id), ch = PL_APPS.some(([k]) => o[k] && Object.keys(o[k]).length);
     return `<button class="item ${d.active && sold?'':'off'}" data-pl="drink" data-id="${esc(d.id)}">
-      <div><div class="nm">${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}${d.active && !sold?'<span class="tag">Not sold here</span>':''}${ch?'<span class="tag good">Different price</span>':''}</div>
+      <div><div class="nm">${lineChip(d.code)}${esc(d.name)}${d.active?'':'<span class="tag">Hidden</span>'}${d.active && !sold?'<span class="tag">Not sold here</span>':''}${ch?'<span class="tag good">Different price</span>':''}</div>
       <div class="pr num">${plPriceTxt(d.sizes, o.sizes)}</div>
       ${d.delivery ? `<div class="pr num">Grab: ${plPriceTxt(d.delivery, o.delivery)}</div>` : ''}
       ${d.panda ? `<div class="pr num">Foodpanda: ${plPriceTxt(d.panda, o.panda)}</div>` : ''}</div><span class="chev">›</span></button>` };
@@ -1694,7 +1700,7 @@ function renderStoreList(el){
       bits.push(!tab ? 'No tablet login yet' : tab.off ? 'Tablet turned off' : 'Tablet login ready');
     }
     bits.push(n + ' crew');
-    return `<button class="item ${s.active?'':'off'}" data-store="${s.id}" ${wide && s.id===P.sel ? 'aria-current="true"' : ''}><div><div class="nm">${andonDot(andonOf(storeDevs(s.id)))}${esc(s.name)}<span class="tag">${esc(s.code)}</span>${s.active?'':'<span class="tag">Closed</span>'}</div>
+    return `<button class="item ${s.active?'':'off'}" data-store="${s.id}" ${wide && s.id===P.sel ? 'aria-current="true"' : ''}><div><div class="nm">${andonDot(andonOf(storeDevs(s.id)))}${esc(s.name)}<span class="tag">${esc(storeLine(s))}</span>${s.active?'':'<span class="tag">Closed</span>'}</div>
       <div class="pr">${bits.map(esc).join(' · ')}</div></div><span class="chev">›</span></button>`;
   };
   el.innerHTML = `${P.msg && !wide?`<div class="okmsg">${esc(P.msg)}</div>`:''}
@@ -1716,7 +1722,7 @@ function renderStore(el){
   const back = !wide && (hq || P.stores.length > 1) ? `<button class="btn" id="back" style="margin-bottom:12px">‹ All stores</button>` : '';
   const kv = (k,v) => `<div class="row"><span class="l muted">${k}</span><span class="r">${esc(v)}</span></div>`;
 
-  const details = `<div class="card" id="store-details"><h2>${esc(s.name)} <span class="tag">${esc(s.code)}</span>${s.active?'':'<span class="tag">Closed</span>'}</h2><div class="rows">
+  const details = `<div class="card" id="store-details"><h2>${esc(s.name)} <span class="tag">${esc(storeLine(s))}</span>${s.active?'':'<span class="tag">Closed</span>'}</h2><div class="rows">
       ${kv('Address', s.address || '—')}${kv('Type', s.company_owned ? 'Company-owned' : 'Franchise')}${kv('Tax', s.vat_registered ? 'VAT-registered' : 'Non-VAT')}${hq && P.lists ? kv('Prices', ((P.lists.find(l=>l.id===s.price_list_id)||{}).name) || 'Standard') : ''}</div>
       ${hq ? `<button class="btn" id="editStore">Edit details</button>` : ''}</div>`;
 
