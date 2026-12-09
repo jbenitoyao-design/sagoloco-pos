@@ -432,12 +432,73 @@ const STALE_HOURS = 16;
 // tablet silent (sim 12.03.2026): a store with an open shift whose tablet hasn't checked in for 30+ min (it checks in every 5 min
 // while the app is open) is almost surely offline. Say that, instead of "No sales yet" / "shift still open", which read like the store isn't selling.
 const SILENT_MIN = 30;
+// ---- B-36 report email health (12.09.2026) ----
+// The 11 PM report emails can't tell anyone they failed (the HQ email is one of them), so HQ checks report_log here.
+// Which night to check: tonight's after 11:15 PM, else last night's. Only the latest send per email counts, so a good resend clears it.
+const reportDay = () => { const m = new Date(Date.now() + 8*36e5); return m.getUTCHours()*60 + m.getUTCMinutes() >= 23*60+15 ? phDate() : addDays(phDate(), -1) };
+const dayWords = d => new Date(d+'T12:00:00+08:00').toLocaleDateString('en-PH', {timeZone:'Asia/Manila', weekday:'short', month:'short', day:'numeric'});
+let MAILBAD = [];
+async function reportHealth(){
+  const D = reportDay();
+  const r = await sb.from('report_log').select('id,kind,store_id,status,at').eq('day', D).order('at');
+  if(r.error) return '';
+  const last = {}; r.data.forEach(x => { last[x.kind + (x.store_id||'')] = x });
+  let L = Object.values(last);
+  // Brevo answers within seconds, but the nightly check only runs at 11:10 PM: ask for the answer now
+  const wait = L.filter(x => x.status==='queued' && Date.now() - Date.parse(x.at) > 60e3);
+  if(wait.length){ await Promise.all(wait.map(async x => { const s = await sb.rpc('report_status', {p_id:x.id}); if(!s.error) x.status = s.data })) }
+  const name = x => x.kind==='hq' ? 'HQ email' : (V.stores.find(s=>s.id===x.store_id)||{name:'A store'}).name;
+  const bad = L.filter(x => /^failed|^no key/.test(x.status)), day = dayWords(D);
+  MAILBAD = r.data.length ? bad : [{kind:'hq', store_id:null}];
+  let msg;
+  if(!r.data.length) msg = `<b>The report emails for ${day} didn’t go out.</b> The 11 PM send didn’t run. Tap below to get HQ’s copy now, and tell Claude so the nightly job gets checked.`;
+  else if(bad.some(x => x.status==='no key')) msg = `<b>Report emails are off: the Brevo email key is missing.</b> Nothing was emailed for ${day}. Add the key in Supabase → Vault as <i>brevo_api_key</i>, then tap below.`;
+  else if(bad.some(x => /^failed: 40[13]\b/.test(x.status))) msg = `<b>Brevo refused the email key</b> (expired or wrong), so the ${day} report emails failed. Make a new key in Brevo, replace <i>brevo_api_key</i> in Supabase → Vault, then tap below.`;
+  else if(bad.length) msg = `<b>${bad.length===1 ? 'A report email' : bad.length + ' report emails'} for ${day} failed:</b> ${bad.map(x => esc(name(x)) + ' (' + esc(x.status.replace(/^failed: /,'')) + ')').join(', ')}.`;
+  else return '';
+  const what = MAILBAD.map(x => x.kind==='hq' ? 'HQ’s copy (to you)' : esc(name(x)) + '’s email').join(', ');
+  return `<div class="callout" role="alert">${msg}<div style="margin-top:8px"><button class="btn" id="mailfix" data-day="${D}">Resend ${what}</button></div></div>`;
+}
+// send, then wait for Brevo's answer (a few seconds) and say plainly what happened
+async function sendAndCheck(kind, store, day){
+  let id;
+  if(kind==='hq'){ const r = await sb.rpc('send_hq_report', {p_day:day}); if(r.error) throw r.error; id = r.data }
+  else { const r = await sb.rpc('send_daily_report', {p_store:store, p_day:day}); if(r.error) throw r.error;
+    const q = await sb.from('report_log').select('id').eq('store_id', store).eq('day', day).order('at', {ascending:false}).limit(1);
+    if(q.error || !q.data.length) return r.data; id = q.data[0].id }
+  for(const ms of [3000, 4000, 6000, 8000]){
+    await new Promise(res => setTimeout(res, ms));
+    const s = await sb.rpc('report_status', {p_id:id}); if(s.error) throw s.error;
+    if(s.data !== 'queued') return s.data;
+  }
+  return 'queued';
+}
+const sendWords = st => st==='sent' ? 'Sent ✓ Check your inbox.' : st==='no key' ? 'Not sent: the Brevo email key is missing.'
+  : st==='no recipients' ? 'Not sent: no email address on file.' : st==='queued' ? 'Sent to Brevo; no answer yet. Check your inbox in a few minutes.'
+  : /^failed: 40[13]\b/.test(st) ? 'Not sent: Brevo refused the email key.' : 'Not sent: ' + st.replace(/^failed: /,'') + '. Try again later.';
+async function resendFailed(){
+  const b = $('mailfix'), day = b.dataset.day; b.disabled = true; b.textContent = 'Sending…';
+  try{
+    const out = [];
+    for(const x of MAILBAD) out.push(await sendAndCheck(x.kind, x.store_id, day));
+    const ok = out.every(s => s==='sent');
+    b.replaceWith(Object.assign(document.createElement('p'), {textContent: ok ? 'Sent ✓ The banner clears on the next refresh.' : sendWords(out.find(s => s!=='sent'))}));
+    if(ok) setTimeout(loadAlerts, 1500);
+  }catch(e){ b.disabled = false; b.textContent = /fetch|network/i.test(e.message||'') ? 'No internet. Try again' : (e.message||'Didn’t work') + ' · Try again' }
+}
+async function mailMe(){
+  const b = $('mailme'), day = V.date; b.disabled = true; b.textContent = 'Sending…';
+  try{ const st = await sendAndCheck('hq', null, day); b.textContent = sendWords(st) }
+  catch(e){ b.textContent = /fetch|network/i.test(e.message||'') ? 'No internet. Try again' : (e.message||'Didn’t work') }
+  setTimeout(() => { if($('mailme')){ $('mailme').disabled = false; $('mailme').textContent = 'Email me' } }, 8000);
+}
 async function loadAlerts(){
   try{
     const cut = new Date(Date.now() - STALE_HOURS*3600e3).toISOString();
-    const [r, d] = await Promise.all([
+    const [r, d, mail] = await Promise.all([
       sb.from('shifts').select('id,store_id,opened_at').is('closed_at', null).order('opened_at'),
-      sb.from('devices').select('store_id,last_seen').order('last_seen', {ascending:false})]);
+      sb.from('devices').select('store_id,last_seen').order('last_seen', {ascending:false}),
+      V.role==='hq' ? reportHealth() : '']);
     if(r.error || !$('alerts')) return;
     const name = id => (V.stores.find(s=>s.id===id)||{name:'A store'}).name;
     const when = t => new Date(t).toLocaleString('en-PH', {timeZone:'Asia/Manila', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
@@ -449,7 +510,8 @@ async function loadAlerts(){
       Its internet is probably down. The tablet keeps selling and saves every sale; they show here once it reconnects. If it stays like this, ask the store to check the Wi-Fi or data.</div>`);
     const old = r.data.filter(s => s.opened_at < cut && !silent.has(s.store_id)).map(s => `<div class="callout" role="alert"><b>${esc(name(s.store_id))}: shift still open since ${when(s.opened_at)}</b> (${ago(s.opened_at)}).
       Sales keep landing on that old shift until it is closed. Ask the store to close it on the tablet: ⚙ Settings → Close shift.</div>`);
-    $('alerts').innerHTML = quiet.concat(old).join('');
+    $('alerts').innerHTML = mail + quiet.concat(old).join('');
+    if($('mailfix')) $('mailfix').onclick = resendFailed;
     if(!hadSeen && V.R && V.R.live && !V.loading && !(V.data||[]).length && $('body')) renderBody();   // add the check-in line to an empty day
   }catch(_){ /* the warning is a helper; sales still show without it */ }
 }
@@ -664,9 +726,11 @@ function drawDatebox(){
     : `<input type="date" id="dpick" value="${V.date}" max="${today}" aria-label="${p==='week'?'Any day in the week':'Date'}">`;
   const isNow = range().live;
   box.innerHTML = `<button class="btn" id="dprev" aria-label="Previous ${p}">‹</button>${input}<button class="btn" id="dnext" aria-label="Next ${p}" ${isNow?'disabled':''}>›</button>
-    ${isNow ? '' : `<button class="btn" id="dnow">${p==='day'?'Today':p==='week'?'This week':p==='month'?'This month':'This year'}</button>`}`;
+    ${isNow ? '' : `<button class="btn" id="dnow">${p==='day'?'Today':p==='week'?'This week':p==='month'?'This month':'This year'}</button>`}
+    ${p==='day' && V.role==='hq' ? `<button class="btn" id="mailme" title="Emails you this day’s HQ report (all stores)">Email me</button>` : ''}`;
   const step = n => { V.date = p==='day' ? addDays(V.date,n) : p==='week' ? addDays(V.date,7*n) : p==='month' ? addMonths(V.date.slice(0,7),n)+'-01' : (+V.date.slice(0,4)+n)+'-01-01';
     if(V.date > today) V.date = today; resetSel(); drawDatebox(); load() };
+  if($('mailme')) $('mailme').onclick = mailMe;
   $('dprev').onclick = () => step(-1);
   $('dnext').onclick = () => step(1);
   if($('dnow')) $('dnow').onclick = () => { V.date = today; resetSel(); drawDatebox(); load() };
