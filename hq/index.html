@@ -448,7 +448,7 @@ const dayWords = d => new Date(d+'T12:00:00+08:00').toLocaleDateString('en-PH', 
 let MAILBAD = [];
 async function reportHealth(){
   const D = reportDay();
-  const r = await sb.from('report_log').select('id,kind,store_id,status,at').eq('day', D).order('at');
+  const r = await sb.from('report_log').select('id,kind,store_id,status,at').eq('day', D).in('kind', ['store','hq']).order('at');   // supply alert emails (v27) are not reports
   if(r.error) return '';
   const last = {}; r.data.forEach(x => { last[x.kind + (x.store_id||'')] = x });
   let L = Object.values(last);
@@ -472,7 +472,7 @@ async function sendAndCheck(kind, store, day){
   let id;
   if(kind==='hq'){ const r = await sb.rpc('send_hq_report', {p_day:day}); if(r.error) throw r.error; id = r.data }
   else { const r = await sb.rpc('send_daily_report', {p_store:store, p_day:day}); if(r.error) throw r.error;
-    const q = await sb.from('report_log').select('id').eq('store_id', store).eq('day', day).order('at', {ascending:false}).limit(1);
+    const q = await sb.from('report_log').select('id').eq('store_id', store).eq('kind', 'store').eq('day', day).order('at', {ascending:false}).limit(1);
     if(q.error || !q.data.length) return r.data; id = q.data[0].id }
   for(const ms of [3000, 4000, 6000, 8000]){
     await new Promise(res => setTimeout(res, ms));
