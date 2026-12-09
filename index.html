@@ -321,7 +321,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-08.3';
+const APP_VERSION = '2026-12-09.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -1332,6 +1332,12 @@ function renderClock(){
   }).join('') || '<p class="hint">No crew yet. Ask HQ to add this store’s crew.</p>';
   else if(!ok) body = pinHtml(tc, 'tpin');
   else if(!tc.act) body = `<div class="acts">${nextActs(crewDay(c.id)).map(a=>`<button class="charge" data-act="tact" data-a="${a}">${TC_LABEL[a]}</button>`).join('')}</div>`;
+  // C-31 (12.08.2026): 12.02 Neil pressed Time out at 3:31 PM when she meant her break (Grokbot audit F1).
+  // Time out before the day's break is taken asks once: going home, or starting the break?
+  else if(tc.act==='outq') body = `<div class="card"><h3>Going home, or taking your break?</h3>
+      <p>${esc(c.name)}, you haven’t taken your break today. <b>Time out</b> is only for when you’re done for the day.</p>
+      <div class="acts"><button class="charge" data-act="tact" data-a="bstart">Start break</button>
+      <button class="btn" data-act="toutok">Time out for the day</button></div></div>`;
   else body = `<div class="card"><h3>${TC_LABEL[tc.act]} · ${esc(c.name)}</h3><p class="hint">Take a selfie at the counter so the time is confirmed.</p>
       <label class="charge" for="selfie" style="text-align:center">Open camera</label>
       <input type="file" id="selfie" accept="image/*" capture="user" hidden></div>`;
@@ -1393,9 +1399,9 @@ function renderMenu(){
     ${item('day','Day total · Z reports','Every shift today or yesterday · open any Z report')}
     ${live && (S.failed||[]).length ? item('problems','Sync problems', S.failed.length + ' couldn’t sync · see why, try again') : ''}
     ${live ? item('syncnow','Sync now', waiting ? waiting + ' waiting to send' : 'Everything is sent') : ''}
-    ${live && !S.shift ? (UI.confirmSignout ? item('signout','Tap again to sign out','HQ will need the tablet login to set it up again') : item('signout','Sign out this tablet','For HQ: unlink this tablet from the store')) : ''}
+    ${live && !S.shift ? (UI.confirmSignout ? item('signout','For HQ only · tap again to sign out','Going home? Close this and use Time in / out. Signing out locks the tablet until HQ sets it up.') : item('signout','For HQ only · Sign out this tablet','Crew: don’t tap. Going home? Use Time in / out.')) : ''}
     ${!live && S.demo ? item('reset','Reset demo','Reload the sample sales') : ''}
-    ${!live ? item('setup','Set up this tablet','For HQ: connect it to a store') : ''}</div>
+    ${!live ? item('setup','For HQ only · Set up this tablet','Connects the tablet to a store') : ''}</div>
     <p class="hint" style="text-align:center">App version ${APP_VERSION}${MODE!=='demo' && STORE.prices ? ' · Prices: ' + esc(STORE.prices) : ''}</p>`);
 }
 
@@ -1464,7 +1470,8 @@ document.addEventListener('click', e=>{
     case 'wscrew': wsc = newPinState(); pickCrew(wsc, id, renderWhoSells); break;
     case 'wspin': pinKey(wsc, b.dataset.k, renderWhoSells); break;
     case 'wsback': wsc = newPinState(); renderWhoSells(); break;
-    case 'tact': tc.act = b.dataset.a; renderClock(); break;
+    case 'tact': { const a = b.dataset.a; tc.act = a==='out' && !breakUsed(crewDay(tc.crew)) ? 'outq' : a; renderClock(); break }
+    case 'toutok': tc.act = 'out'; renderClock(); break;
     case 'cclose': { const c = amt($('counted').value); if(isNaN(c)) return; const diff = c - summary(S.shift).expected;
       if(Math.abs(diff) >= RECOUNT_AT && !UI.second){ UI.second = true; renderClose(''); return }
       doClose(c); break }
