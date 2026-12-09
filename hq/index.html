@@ -168,6 +168,14 @@ textarea.msg{width:100%;min-height:150px;font:inherit;font-size:14px;padding:10p
 .stepper{display:inline-flex;gap:6px;align-items:center} .stepper .btn{min-width:44px;min-height:44px;font-weight:800;font-size:18px;padding:0}
 input.qty{font:inherit;font-size:16px;width:56px;min-height:44px;text-align:center;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 @media (min-width:900px){ .sup-sum{position:sticky;top:12px;align-self:start} }
+/* phones (journey test 12.09.2026): the order summary sits below all 51 items, so a bar follows the list with the count and a jump to it */
+.supbar{display:none}
+@media (max-width:900px){ .supbar{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;bottom:12px;margin-top:12px;
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;box-shadow:var(--shadow);font-size:14px}
+  .supbar .primary{width:auto;padding:10px 16px;margin:0;flex:none} }
+@media (max-width:760px){ .supbar{bottom:calc(72px + env(safe-area-inset-bottom))} }
+tr[data-row]{cursor:pointer}
+@media (max-width:560px){ .opencol{display:none} }
 /* ---------- brand layer (12.03.2026): white top bar with the logo, Poppins headings, navy + orange ---------- */
 .wrap{padding-top:0}
 .top{display:block;position:sticky;top:0;z-index:9;background:var(--surface);border-bottom:1px solid var(--line);margin:0 calc(50% - 50vw) 18px;padding:env(safe-area-inset-top) calc(50vw - 50% + 28px) 0}
@@ -1902,7 +1910,8 @@ async function loadSupplies(){
 const supWaiting = () => SUP.orders.filter(o => o.status==='placed' || o.status==='paid').length;
 
 async function showSupplies(){
-  if(!SUP.store) SUP.store = (V.stores[0]||{}).id || null;
+  // journey test 12.09.2026: with several stores the form used to start on the first one, so a rushed order went to the wrong store
+  if(!SUP.store && V.stores.length===1) SUP.store = V.stores[0].id;
   if(V.role!=='hq' && SUP.view==='prices') SUP.view = supStaff() ? 'orders' : 'order';
   $('view').innerHTML = '<p class="empty">Loading supplies…</p>';
   try{ await loadSupplies() }catch(e){ $('view').innerHTML = `<div class="callout">${esc(e.message)}</div>`; return }
@@ -1929,13 +1938,14 @@ function drawSupOrder(){
   const lines = active.filter(i=>SUP.cart[i.id]).map(i=>({...i, qty:SUP.cart[i.id]})), t = supTotal(lines);
   const n = lines.reduce((a,l)=>a+l.qty,0);
   el.innerHTML = `<div class="grid"><div class="card span8">
-      ${V.stores.length > 1 ? `<div class="field"><label for="sup_store">Order for</label><select id="sup_store">${V.stores.map(s=>`<option value="${s.id}" ${s.id===SUP.store?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>` : `<p class="muted">Ordering for <b>${esc(V.stores[0].name)}</b></p>`}
+      ${V.stores.length > 1 ? `<div class="field"><label for="sup_store">Order for which store?</label><select id="sup_store"><option value="" disabled ${SUP.store?'':'selected'}>Pick a store…</option>${V.stores.map(s=>`<option value="${s.id}" ${s.id===SUP.store?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>` : `<p class="muted">Ordering for <b>${esc(V.stores[0].name)}</b></p>`}
       ${cats.map(c=>`<h2 style="margin-top:14px">${esc(c)}</h2><table><tbody>${active.filter(i=>i.category===c).map(i=>`<tr>
         <td><b>${esc(i.name)}</b>${i.pack?`<div class="muted">${esc(i.pack)}</div>`:''}</td>
         <td class="r num" style="white-space:nowrap">${i.price==null?'<span class="muted">Price to follow</span>':peso(i.price)}</td>
         <td class="r" style="white-space:nowrap"><span class="stepper"><button class="btn" data-dec="${i.id}" aria-label="One less ${esc(i.name)}" ${SUP.cart[i.id]?'':'disabled'}>−</button><input class="qty" data-qty="${i.id}" inputmode="numeric" value="${SUP.cart[i.id]||''}" placeholder="0" aria-label="How many ${esc(i.name)}"><button class="btn" data-inc="${i.id}" aria-label="One more ${esc(i.name)}">+</button></span></td></tr>`).join('')}</tbody></table>`).join('')}
+      ${n ? `<div class="supbar"><span><b>${n} item${n===1?'':'s'}</b> · ${supMoney(t.sum, t.tbd)}</span><button class="primary" id="sup_review">Review order</button></div>` : ''}
     </div>
-    <div class="card span4 sup-sum"><h2>Your order</h2>
+    <div class="card span4 sup-sum"><h2>Your order</h2>${V.stores.length > 1 ? (SUP.store ? `<p class="muted" style="margin-top:-4px">For <b>${esc(storeName(SUP.store))}</b></p>` : '<p class="muted" style="margin-top:-4px;color:var(--bad)">Pick the store at the top first.</p>') : ''}
       ${lines.length ? `<table><tbody>${lines.map(l=>`<tr><td>${l.qty}× ${esc(l.name)}</td><td class="r num">${l.price==null?'—':peso(l.price*l.qty)}</td></tr>`).join('')}</tbody></table>
         <p style="font-size:18px;font-weight:800;margin:10px 0 2px">${supMoney(t.sum, t.tbd)}</p>
         ${t.tbd ? '<p class="muted">HQ confirms the price of those items when it checks your payment.</p>' : ''}` : '<p class="empty">Tap + on the items you need.</p>'}
@@ -1943,23 +1953,24 @@ function drawSupOrder(){
       <div class="btnrow" role="group" aria-label="How will you pay">${Object.entries({app:'Upload proof here',viber:'Send proof by Viber',cash:'Cash at the office'}).map(([k,l])=>`<button class="btn" data-pw="${k}" aria-pressed="${SUP.pay===k}">${l}</button>`).join('')}</div>
       <div class="field" style="margin-top:12px"><label for="sup_note">Note for HQ (optional)</label><input id="sup_note" maxlength="500" value="${esc(SUP.note||'')}" placeholder="e.g. pickup Saturday"></div>
       <p class="muted">${SUP_RULE}</p>
-      <button class="primary" id="sup_place" ${n && SUP.pay ? '' : 'disabled'}>${n ? (SUP.pay ? `Place order · ${n} item${n===1?'':'s'}` : 'Pick how you will pay') : 'Add items first'}</button>
+      <button class="primary" id="sup_place" ${n && SUP.pay && SUP.store ? '' : 'disabled'}>${!SUP.store ? 'Pick the store first' : n ? (SUP.pay ? `Place order · ${n} item${n===1?'':'s'}` : 'Pick how you will pay') : 'Add items first'}</button>
       ${n ? '<button class="linkbtn" id="sup_clear" style="margin-top:8px">Clear order</button>' : ''}
       <div id="sup_err"></div></div></div>`;
-  if($('sup_store')) $('sup_store').onchange = e => { SUP.store = e.target.value };
+  if($('sup_store')) $('sup_store').onchange = e => { SUP.store = e.target.value; SUP.note = ($('sup_note')||{}).value; drawSupOrder() };
   const set = (id, q) => { q = Math.max(0, Math.min(999, q|0)); if(q) SUP.cart[id] = q; else delete SUP.cart[id]; SUP.note = ($('sup_note')||{}).value; drawSupOrder() };
   el.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => set(b.dataset.inc, (SUP.cart[b.dataset.inc]||0) + 1));
   el.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => set(b.dataset.dec, (SUP.cart[b.dataset.dec]||0) - 1));
   // typed quantity: redraw after the tap/blur that caused it has finished (redrawing during blur breaks the page)
   el.querySelectorAll('[data-qty]').forEach(i => i.onchange = () => { const id = i.dataset.qty, q = parseInt(i.value.replace(/\D/g,''),10) || 0; setTimeout(() => set(id, q), 0) });
   el.querySelectorAll('[data-pw]').forEach(b => b.onclick = () => { SUP.pay = b.dataset.pw; SUP.note = $('sup_note').value; drawSupOrder() });
+  if($('sup_review')) $('sup_review').onclick = () => document.querySelector('.sup-sum').scrollIntoView({behavior:'smooth', block:'start'});
   if($('sup_clear')) $('sup_clear').onclick = () => { SUP.cart = {}; drawSupOrder() };
   $('sup_place').onclick = async () => {
     const b = $('sup_place'); b.disabled = true; b.textContent = 'Placing order…'; $('sup_err').innerHTML = '';
-    const store = SUP.store || V.stores[0].id;
+    const store = SUP.store; if(!store) return;
     const r = await sb.rpc('place_supply_order', {p_store:store, p_lines:lines.map(l=>({item:l.id, qty:l.qty})), p_pay:SUP.pay, p_note:$('sup_note').value});
     if(r.error){ $('sup_err').innerHTML = `<div class="callout" style="margin-top:10px">${esc(/fetch|network/i.test(r.error.message||'') ? NET : r.error.message)}</div>`; b.disabled = false; b.textContent = 'Place order'; return }
-    const pay = SUP.pay; SUP.cart = {}; SUP.pay = null; SUP.note = '';
+    const pay = SUP.pay; SUP.cart = {}; SUP.pay = null; SUP.note = ''; SUP.filter = 'open'; if(V.stores.length > 1) SUP.store = null;
     await loadSupplies().catch(()=>{});
     const o = SUP.orders.find(x=>x.id===r.data);
     SUP.msg = `<b>Order ${o?ordNo(o):''} placed.</b> ${pay==='app' ? 'Pay by GCash or bank, then open the order and tap <b>Upload proof of payment</b>.' : pay==='viber' ? 'Send your proof of payment in your store’s Viber group with the order number.' : 'Bring the cash to the office and mention the order number.'} HQ confirms the payment here.`;
@@ -1977,16 +1988,16 @@ function drawSupOrders(){
   el.innerHTML = `<div class="filters"><div class="seg" role="group" aria-label="Which orders">
       <button data-sf="open" aria-pressed="${SUP.filter==='open'}">Open</button><button data-sf="done" aria-pressed="${SUP.filter==='done'}">Done &amp; cancelled</button></div></div>
     ${list.length ? groups.map(g => { const os = list.filter(o=>o.status===g); return os.length ? `<div class="card"><h2>${SUP_STATUS[g]} · ${os.length}</h2>
-      <div class="tablewrap"><table><thead><tr><th>Order</th>${hq||V.stores.length>1?'<th>Store</th>':''}<th>Placed</th><th class="r">Amount</th><th>Payment</th><th></th></tr></thead><tbody>
-      ${os.map(o => { const t = supTotal(o.supply_order_lines||[]); return `<tr>
+      <div class="tablewrap"><table><thead><tr><th>Order</th>${hq||V.stores.length>1?'<th>Store</th>':''}<th>Placed</th><th class="r">Amount</th><th>Payment</th><th class="opencol"></th></tr></thead><tbody>
+      ${os.map(o => { const t = supTotal(o.supply_order_lines||[]); return `<tr data-row="${o.id}">
         <td><b>${ordNo(o)}</b></td>${hq||V.stores.length>1?`<td>${esc(storeName(o.store_id))}</td>`:''}
         <td>${fmtD(dateOf(o.created_at))} ${timePH(o.created_at)}</td>
         <td class="r num">${o.paid_amount!=null ? peso(o.paid_amount) : supMoney(t.sum, t.tbd)}</td>
         <td>${o.status==='placed' ? (o.proof_path ? '<span class="tag good">Proof uploaded</span>' : `<span class="muted">${esc(PAY_WAY[o.pay_way])}</span>`) : o.paid_how ? esc(PAID_HOW[o.paid_how]||o.paid_how) : '—'}</td>
-        <td class="r"><button class="btn" data-open="${o.id}">${hq && o.status!=='picked_up' && o.status!=='cancelled' ? 'Open' : 'View'}</button></td></tr>` }).join('')}
+        <td class="r opencol"><button class="btn" data-open="${o.id}">${hq && o.status!=='picked_up' && o.status!=='cancelled' ? 'Open' : 'View'}</button></td></tr>` }).join('')}
       </tbody></table></div></div>` : '' }).join('') : `<p class="empty">${SUP.filter==='open' ? 'No open orders.' : 'Nothing here yet.'}</p>`}`;
   el.querySelectorAll('[data-sf]').forEach(b => b.onclick = () => { SUP.filter = b.dataset.sf; drawSupOrders() });
-  el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSupOrder(b.dataset.open));
+  el.querySelectorAll('tr[data-row]').forEach(tr => tr.onclick = () => openSupOrder(tr.dataset.row));   // whole row opens it (the button is hidden on small phones)
 }
 
 // ---- one order: items, status, and the next step for whoever is looking ----
