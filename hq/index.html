@@ -443,12 +443,14 @@ async function loadAlerts(){
     const when = t => new Date(t).toLocaleString('en-PH', {timeZone:'Asia/Manila', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
     const ago = t => { const m = Math.floor((Date.now() - Date.parse(t))/6e4), h = Math.floor(m/60); return h >= 48 ? Math.floor(h/24) + ' days' : h >= 1 ? h + (h===1 ? ' hour' : ' hours') : m + ' min' };
     const seen = {}; (d.data||[]).forEach(x => { if(!seen[x.store_id]) seen[x.store_id] = x.last_seen });
+    const hadSeen = !!V.seen; V.seen = seen;
     const silent = new Set(r.data.filter(s => seen[s.store_id] && Date.now() - Date.parse(seen[s.store_id]) >= SILENT_MIN*6e4).map(s => s.store_id));
     const quiet = [...silent].map(id => `<div class="callout" role="alert"><b>${esc(name(id))}: tablet hasn’t synced since ${when(seen[id])}</b> (${ago(seen[id])} ago).
       Its internet is probably down. The tablet keeps selling and saves every sale; they show here once it reconnects. If it stays like this, ask the store to check the Wi-Fi or data.</div>`);
     const old = r.data.filter(s => s.opened_at < cut && !silent.has(s.store_id)).map(s => `<div class="callout" role="alert"><b>${esc(name(s.store_id))}: shift still open since ${when(s.opened_at)}</b> (${ago(s.opened_at)}).
       Sales keep landing on that old shift until it is closed. Ask the store to close it on the tablet: ⚙ Settings → Close shift.</div>`);
     $('alerts').innerHTML = quiet.concat(old).join('');
+    if(!hadSeen && V.R && V.R.live && !V.loading && !(V.data||[]).length && $('body')) renderBody();   // add the check-in line to an empty day
   }catch(_){ /* the warning is a helper; sales still show without it */ }
 }
 const isAuthErr = e => /JWT|expired|401|invalid claim/i.test((e && (e.message || e.code)) || '');
@@ -750,7 +752,13 @@ function renderBody(){
   else if(m.net > 0) delta = `<span class="delta flat">No sales in ${esc(R.prevName)} to compare</span>`;
   const head = `<p class="eyebrow">${esc(R.label)}${R.live?' · live':''}</p>`;
   if(R.future || !(V.data||[]).length){
-    $('body').innerHTML = `<div class="card">${head}<p class="empty">${R.future ? 'This period hasn’t started yet.' : R.live ? 'No sales yet.' : 'No sales in this period.'}</p>${delta}</div>`;
+    const ids = V.store==='all' ? V.stores.map(s=>s.id) : [V.store], many = ids.length > 1;
+    const lastIn = !R.live || !V.seen ? '' : ids.filter(id => V.seen[id] || !many).map(id => {
+      const nm = many ? esc((V.stores.find(s=>s.id===id)||{}).name || 'Store') + ': ' : '', t = V.seen[id];
+      if(!t) return `<p class="muted">${nm}No tablet has checked in yet.</p>`;
+      const m = Math.round((Date.now() - Date.parse(t))/6e4);
+      return `<p class="muted">${nm}Tablet ${m < 10 ? 'online now' : 'last checked in ' + new Date(t).toLocaleString('en-PH', {timeZone:'Asia/Manila', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})}</p>` }).join('');
+    $('body').innerHTML = `<div class="card">${head}<p class="empty">${R.future ? 'This period hasn’t started yet.' : R.live ? 'No sales yet.' : 'No sales in this period.'}</p>${delta}${lastIn}</div>`;
     return;
   }
   const payRows = Object.keys(PAY).filter(k=>m.pay[k]).map(k=>`<div class="row"><span class="l">${PAY[k]}</span><span class="r num">${peso(m.pay[k])} <span class="muted">· ${pct(m.pay[k],m.net)}%</span></span></div>`).join('');
@@ -2274,11 +2282,12 @@ window.addEventListener('unhandledrejection', e => { console.error(e.reason); if
 // page left open overnight (sim 12.03.2026): if it was showing today, move it to the new today instead of staying on yesterday
 let shownToday = phDate();
 function freshen(){
-  if(!V.role || V.tab!=='sales') return;
+  if(!V.role) return;
+  // after midnight, "today" moves on even if HQ was on another tab (12.09.2026: it only moved while Sales was open)
   const t = phDate();
   if(t !== shownToday){ const was = shownToday; shownToday = t;
-    if(V.period!=='custom' && V.date===was){ V.date = t; resetSel(); drawDatebox(); load(); return } }
-  if(V.R && V.R.live) load(true);
+    if(V.period!=='custom' && V.date===was){ V.date = t; if(V.tab==='sales'){ resetSel(); drawDatebox(); load() } return } }
+  if(V.tab==='sales' && V.R && V.R.live) load(true);
 }
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) freshen() });
 const setupToken = (location.hash.match(/[#&]setup=([^&]+)/) || [])[1];
