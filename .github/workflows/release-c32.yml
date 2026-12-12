@@ -1,0 +1,53 @@
+# One-time timer: puts tablet app 2026-12-10.1 (C-32) live on the night of 12.12.2026, Manila time.
+# Safe to repeat: does nothing once live, refuses if main changed, refuses outside 11 PM - 7 AM.
+name: Release C-32 tonight
+on:
+  schedule:
+    - cron: '37 15 12 12 *'        # 11:37 PM Manila
+    - cron: '7,37 16-19 12 12 *'   # retries, 12:07 AM to 3:37 AM Manila
+  workflow_dispatch: {}            # manual run = rehearsal only, never releases
+permissions:
+  contents: write
+  pages: write
+concurrency: release-c32
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OLD: 0c4dd4154ae88f741743fe3a4a6948c61793780e14767d8118e798c3b6df11b4
+      NEW: f4e46fb7a74463a5ab489ca07143c0c26edd00e3177d93e04ae61ab9130cb804
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - name: Release and verify
+        run: |
+          set -euo pipefail
+          sha() { sha256sum | cut -d' ' -f1; }
+          live() { curl -s --max-time 20 "https://pos.sagoloco.com/index.html?v=$RANDOM$RANDOM" | sha || true; }
+          [ "$(git show origin/release-c32:index.html | sha)" = "$NEW" ] || { echo "::error::Staged file is not the tested file"; exit 1; }
+          cur=$(sha < index.html)
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            [ "$cur" = "$OLD" ] && [ "$(live)" = "$OLD" ] || { echo "::error::Main or live is not the expected current version"; exit 1; }
+            git push --dry-run origin HEAD:main
+            gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+            echo "REHEARSAL OK - nothing released"; exit 0
+          fi
+          if [ "$(live)" = "$NEW" ]; then echo "Already live"; exit 0; fi
+          d=$(TZ=Asia/Manila date +%Y%m%d); h=$(TZ=Asia/Manila date +%-H)
+          if ! { { [ "$d" = 20261212 ] && [ "$h" -ge 23 ]; } || { [ "$d" = 20261213 ] && [ "$h" -lt 7 ]; }; }; then
+            echo "::error::Outside the release window, not released"; exit 1; fi
+          if [ "$cur" = "$OLD" ]; then
+            git checkout origin/release-c32 -- index.html
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Tablet 2026-12-10.1: C-32 discounts after the order (timed release)"
+            git push origin HEAD:main
+          elif [ "$cur" != "$NEW" ]; then echo "::error::Main changed since testing, not released"; exit 1; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          for i in $(seq 1 60); do
+            if [ "$(live)" = "$NEW" ]; then echo "LIVE and verified"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::Uploaded but the live site did not update in 10 minutes"; exit 1
