@@ -324,7 +324,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-10.1';
+const APP_VERSION = '2026-12-12.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -495,6 +495,51 @@ const crewName = id => (S.crew.find(c=>c.id===id)||{}).name || '—';
 const lineName = l => (byId[l.drinkId] ? byId[l.drinkId].n : l.drinkId) + ' (' + l.size + ')';
 
 let toastT;
+// ---- sounds (C-17, JR idea, JB 12.12.2026): one short melody each so crew know by ear, like train-station departure tunes ----
+// Made by the browser (no sound files), so they work offline. Level is per device: ⚙ → Sounds. Never plays in the HQ preview.
+const SND_KEY = 'slpos.sound', SND_LEVELS = ['Off','Low','Medium','High'], SND_GAIN = {Low:.12, Medium:.3, High:.6};
+const SND = {
+  sale:   [[1046.5,0,.09,'triangle'],[1318.5,.08,.09,'triangle'],[1568,.16,.22,'triangle']],   // C6 E6 G6: rising, bright = sale saved
+  synced: [[784,0,.12,'sine'],[1046.5,.11,.26,'sine']],                                         // G5 C6: soft = everything sent
+  error:  [[220,0,.16,'square'],[220,.22,.16,'square'],[174.6,.44,.32,'square']],              // low buzz-buzz-down = problem
+};
+let sndCtx = null, sndPending = null;
+function sndLevel(){ try{ const v = localStorage.getItem(SND_KEY); return SND_LEVELS.includes(v) ? v : 'Medium' }catch(_){ return 'Medium' } }
+function sndUnlock(){   // tablets only allow sound after the first tap
+  try{
+    if(!sndCtx){ const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return; sndCtx = new AC() }
+    if(sndCtx.state !== 'running') sndCtx.resume().then(()=>{ const p = sndPending; sndPending = null; if(p && (p.kind==='error' || Date.now() - p.at < 2000)) snd(p.kind, p.level) }).catch(()=>{});
+  }catch(_){}
+}
+function snd(kind, level){
+  level = level || sndLevel();
+  if(MODE==='preview' || level==='Off' || !SND[kind]) return;
+  try{
+    if(!sndCtx || sndCtx.state !== 'running'){ sndPending = {kind, level, at:Date.now()}; sndUnlock(); return }   // plays once the tablet allows sound
+    const t0 = sndCtx.currentTime + .02, vol = SND_GAIN[level] * (kind==='error' ? .5 : 1);   // square waves sound louder
+    for(const [f, at, dur, type] of SND[kind]){
+      const o = sndCtx.createOscillator(), g = sndCtx.createGain();
+      o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + .012);
+      g.gain.exponentialRampToValueAtTime(.0001, t0 + at + dur);
+      o.connect(g).connect(sndCtx.destination); o.start(t0 + at); o.stop(t0 + at + dur + .05);
+    }
+  }catch(_){}   // a sound must never stop a sale
+}
+document.addEventListener('pointerdown', sndUnlock, {capture:true, passive:true});
+// sync sounds follow the andon bar: "synced" only after a real wait (30 s+, e.g. internet came back), so a normal sale gives one sound, not two;
+// "error" when the bar turns red, then every 10 min while it stays red
+const SND_WAIT_MS = 30000, SND_REPEAT_MS = 10*60000;
+let sndBar = null, sndWaitFrom = 0, sndBadAt = 0;
+function sndForBar(state){
+  const now = Date.now(), prev = sndBar; sndBar = state;
+  if(MODE !== 'live') return;
+  if(state === 'bad'){ if(prev !== 'bad' || now - sndBadAt >= SND_REPEAT_MS){ sndBadAt = now; snd('error') } return }
+  if(state === 'wait'){ if(!sndWaitFrom) sndWaitFrom = now; return }
+  if(state === 'ok' && prev !== null && (prev === 'bad' || (sndWaitFrom && now - sndWaitFrom >= SND_WAIT_MS))) snd('synced');
+  sndWaitFrom = 0;
+}
+
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(()=>t.hidden=true, 2600) }
 
 // ---- live mode: outbox + background sync ----
@@ -578,7 +623,7 @@ async function sync(){
 const STUCK_MS = 10*60000;
 function renderSync(){
   const el = $('syncChip'), bar = $('andon'); if(!el) return;
-  const show = (state, txt) => { el.className = 'chip' + (state==='bad' ? ' bad' : ''); el.innerHTML = `<i class="dot${state==='bad'?' bad':state==='wait'||state==='idle'?' off':''}"></i>${txt}`; if(bar){ bar.className = 'andon' + (state==='ok' ? '' : ' ' + state); bar.title = txt } };
+  const show = (state, txt) => { el.className = 'chip' + (state==='bad' ? ' bad' : ''); el.innerHTML = `<i class="dot${state==='bad'?' bad':state==='wait'||state==='idle'?' off':''}"></i>${txt}`; if(bar){ bar.className = 'andon' + (state==='ok' ? '' : ' ' + state); bar.title = txt } sndForBar(state) };
   if(MODE==='preview') return show('idle', 'Preview · nothing is saved');
   if(MODE!=='live') return show('idle', 'Demo · this device only');
   const n = S.outbox.length, f = (S.failed||[]).length, on = navigator.onLine;
@@ -1193,7 +1238,7 @@ function completeSale(scratch){
       ...(sale.scDue!=null ? {scratch_due:sale.scDue, scratch_given:sale.scGiven} : {}),
       ...(sale.upsR ? {upsell_offer:sale.upsO, upsell_result:sale.upsR} : {})}});
   }
-  UI.cart = []; closeOv(); setTicket(false); renderTicket(); renderTop();
+  UI.cart = []; closeOv(); setTicket(false); renderTicket(); renderTop(); snd('sale');
   toast('Sale #' + sale.no + ' saved' + (sale.change ? ' · Change ' + peso(sale.change) : '') + (sale.scGiven ? ' · ' + sale.scGiven + ' scratch card' + (sale.scGiven>1?'s':'') : ''));
 }
 
@@ -1440,6 +1485,7 @@ function renderMenu(){
     ${S.shift ? item('sales','This shift’s sales','Sales and voids for this shift only') + item('close','Close shift','Count the cash and print the Z report') : ''}
     ${item('day','Day total · Z reports','Every shift today or yesterday · open any Z report')}
     ${live && (S.failed||[]).length ? item('problems','Sync problems', S.failed.length + ' couldn’t sync · see why, try again') : ''}
+    ${item('sound','Sounds: ' + sndLevel(), 'Tap to change · Off, Low, Medium, High')}
     ${live ? item('syncnow','Sync now', waiting ? waiting + ' waiting to send' : 'Everything is sent') : ''}
     ${live && !S.shift ? (UI.confirmSignout ? item('signout','For HQ only · tap again to sign out','Going home? Close this and use Time in / out. Signing out locks the tablet until HQ sets it up.') : item('signout','For HQ only · Sign out this tablet','Crew: don’t tap. Going home? Use Time in / out.')) : ''}
     ${!live && S.demo ? item('reset','Reset demo','Reload the sample sales') : ''}
@@ -1539,6 +1585,8 @@ document.addEventListener('click', e=>{
     case 'setup': closeOv(); renderSetup(); break;
     case 'problems': renderProblems(); break;
     case 'retryfailed': { const n = retryFailed(); closeOv(); toast(n ? 'Trying ' + n + ' again…' : 'Nothing to retry'); break }
+    case 'sound': { const nx = SND_LEVELS[(SND_LEVELS.indexOf(sndLevel()) + 1) % SND_LEVELS.length];
+      try{ localStorage.setItem(SND_KEY, nx) }catch(_){} sndUnlock(); snd('sale', nx); renderMenu(); break }
     case 'syncnow': closeOv(); if(navigator.onLine){ refreshCatalog(); sync(); toast('Syncing…') } else toast('No internet right now. Everything is saved on this tablet.'); break;
     case 'signout':
       if(S.outbox.length){ toast('Wait until everything is synced before signing out'); return }
