@@ -67,7 +67,7 @@ table.bd{white-space:nowrap} table.bd td,table.bd th{padding:8px 10px} table.bd 
 table.bd tr.zero td{color:var(--muted)} table.bd tr[data-go]{cursor:pointer} table.bd tr[data-go]:hover td{background:color-mix(in srgb,var(--hi) 12%,var(--surface))}
 table.bd tfoot td{font-weight:700;border-top:2px solid var(--line);border-bottom:0} table.bd td:first-child,table.bd th:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
 table.bd tbody tr:nth-child(even) td:first-child{background:var(--surface-2)}
-table.tx td{vertical-align:top} table.tx td.items{min-width:240px;font-size:13px} table.tx tr.off td{color:var(--muted)}
+table.tx td{vertical-align:top} table.att td{white-space:nowrap} table.att td.note{white-space:normal;min-width:200px} table.att .tag{white-space:nowrap} table.tx td.items{min-width:240px;font-size:13px} table.tx tr.off td{color:var(--muted)}
 @media (max-width:640px){ .heroline .stats{flex-basis:100%} .hero .big{font-size:34px} }
 .delta{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;margin-top:6px}
 .delta.up{background:var(--good-bg);color:var(--good)} .delta.down{background:var(--bad-bg);color:var(--bad)} .delta.flat{background:var(--surface-2);color:var(--muted)}
@@ -248,6 +248,9 @@ header.top #out{font-size:14px}
 .primary{border-radius:24px;font-weight:700;min-height:48px}
 .filters select,.filters input,.field input,.field select,textarea.msg,input.qty{background:var(--surface-2);border:1px solid transparent;border-radius:10px;color:var(--ink)}
 .filters select,.filters input{background:var(--surface);box-shadow:var(--shadow)}
+/* HQ check 12.12.2026: inside a sheet the boxes were the same grey as the sheet, so they looked like plain text */
+.sheet .field input:not([type=checkbox]),.sheet .field select,.sheet textarea.msg,.sheet input.qty{background:var(--surface);border:1px solid var(--line)}
+.sheet .field input:disabled,.sheet .field select:disabled{opacity:.7}
 .filters select:focus,.filters input:focus,.field input:focus,.field select:focus,textarea.msg:focus{outline:0;border-color:var(--hi);background:var(--surface)}
 .field label{font-weight:600}
 /* period picker → pill chips */
@@ -290,7 +293,7 @@ table.bd tbody tr:nth-child(even) td,table.bd tbody tr:nth-child(even) td:first-
   .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} .seg::-webkit-scrollbar{display:none}
   .seg button{flex:none;padding:8px 14px}
   .datebox{flex:1 1 0}
-  .filters #dl{flex:none;width:40px;height:40px;padding:0;border-radius:50%} .filters #dl span{display:none}
+  .filters #dl,.filters #t_dl{flex:none;width:40px;height:40px;padding:0;border-radius:50%} .filters #dl span,.filters #t_dl span{display:none}
   .hero .big{font-size:34px}
   .ptitle{font-size:22px}
 }
@@ -422,7 +425,13 @@ function range(){
   // a period still running is compared with the same number of days of the one before
   const live = from <= today && today < to, end = live ? addDays(today,1) : to;
   if(live && V.period!=='day' && V.period!=='custom'){ const n = daysBetween(from,end); prevTo = addDays(prevFrom,n); prevName = (n>1 ? `the first ${n} days of ` : 'the first day of ') + prevName }
-  return {from, to:end, fullTo:to, label, prevFrom, prevTo, prevName, live, days: daysBetween(from,end), future: from > today};
+  // HQ check 12.12.2026: a period still running (today included) stops the comparison at the same time of day,
+  // e.g. today until 2:15 PM vs last Sat until 2:15 PM. Before, a 2 PM Day view compared with all of last Saturday,
+  // so every open day looked ▼ 50–70% until closing.
+  let prevCut = null;
+  if(live){ prevCut = Date.parse(prevFrom+'T00:00:00+08:00') + (Date.now() - Date.parse(from+'T00:00:00+08:00'));
+    prevName += ', up to ' + new Date(Date.now()).toLocaleTimeString('en-PH', {timeZone:'Asia/Manila', hour:'numeric', minute:'2-digit'}) }
+  return {from, to:end, fullTo:to, label, prevFrom, prevTo, prevCut, prevName, live, days: daysBetween(from,end), future: from > today};
 }
 async function fetchRange(from, to, cols){
   const out = [];
@@ -541,9 +550,9 @@ async function load(quiet){
   if(!quiet && $('body')){ $('body').classList.add('skel'); if(!V.data) $('body').innerHTML = '<p class="empty">Loading sales…</p>' }
   V.loading = true; syncDownload();
   try{
-    const [cur, prev] = await Promise.all([fetchRange(R.from, R.to, SALE_COLS), fetchRange(R.prevFrom, R.prevTo, 'total,voided_at')]);
+    const [cur, prev] = await Promise.all([fetchRange(R.from, R.to, SALE_COLS), fetchRange(R.prevFrom, R.prevTo, 'total,voided_at,created_at')]);
     if(seq !== loadSeq) return;   // a newer choice replaced this one
-    V.data = cur; V.prev = prev; V.updated = Date.now();
+    V.data = cur; V.prev = R.prevCut ? prev.filter(s => Date.parse(s.created_at) < R.prevCut) : prev; V.updated = Date.now();
   }catch(e){
     if(seq === loadSeq && !quiet) failBox($('body'), 'sales', () => load(), e);
     return;
@@ -940,7 +949,7 @@ function showTime(){
       <div class="seg" role="group" aria-label="Quick dates"><button data-q="today">Today</button><button data-q="week">This week</button><button data-q="lastweek">Last week</button><button data-q="month">This month</button></div>
       <div class="datebox"><label class="muted" for="t_from">From</label><input type="date" id="t_from" value="${T.from}" max="${today}">
         <label class="muted" for="t_to">to</label><input type="date" id="t_to" value="${T.to}" max="${today}"></div>
-      <button class="btn" id="t_dl">⬇ Download (Excel)</button>
+      <button class="btn" id="t_dl" aria-label="Download attendance (Excel)">⬇ <span>Download (Excel)</span></button>
     </div>
     <div id="body"><p class="empty">Loading attendance…</p></div>`;
   $('t_store').value = T.store;
@@ -1018,12 +1027,12 @@ function drawTime(){
       ${people.length ? `<div class="tablewrap"><table><thead><tr><th>Name</th><th class="r">Days</th><th class="r">Hours</th><th class="r">Needs checking</th></tr></thead><tbody>
       ${people.map(([c,p])=>`<tr><td>${esc(V.crew[c]||'—')}</td><td class="r num">${p.days}</td><td class="r num">${p.hours.toFixed(2)}</td><td class="r num">${p.flags?`<span class="tag warn">${p.flags}</span>`:'—'}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="empty">No time-ins in these dates.</p>'}</div>
-    ${rows.length ? `<div class="card span12"><h2>Daily records</h2><div class="tablewrap"><table class="tx"><thead><tr><th>Date</th><th>Name</th>${allStores?'<th>Store</th>':''}<th>In</th><th>Break</th><th>Out</th><th class="r">Hours</th><th>Needs checking</th><th>Selfies</th><th style="min-width:200px">Notes</th></tr></thead><tbody>
+    ${rows.length ? `<div class="card span12"><h2>Daily records</h2><div class="tablewrap"><table class="tx att"><thead><tr><th>Date</th><th>Name</th>${allStores?'<th>Store</th>':''}<th>In</th><th>Break</th><th>Out</th><th class="r">Hours</th><th>Needs checking</th><th>Selfies</th><th style="min-width:200px">Notes</th></tr></thead><tbody>
       ${rows.map((d,i)=>`<tr><td class="num">${esc(fmtD(d.date,{weekday:'short', month:'short', day:'numeric'}))}</td><td>${esc(V.crew[d.crew]||'—')}</td>${allStores?`<td>${esc(storeName(d.store))}</td>`:''}
         <td class="num">${clock(d.in)}</td><td class="num">${d.bstart?clock(d.bstart)+' – '+clock(d.bend)+(d.bend?` <span class="muted">(${d.breakMin} min)</span>`:''):'—'}</td><td class="num">${clock(d.out)}</td>
         <td class="r num">${d.hours?d.hours.toFixed(2):'—'}</td><td>${d.flags.map(f=>`<span class="tag ${f==='Still on shift'?'':'warn'}" style="margin:0 4px 4px 0">${esc(f)}</span>`).join('')}</td>
         <td>${d.photos.length?`<button class="linkbtn" data-ph="${i}">View ${d.photos.length}</button>`:'<span class="muted">—</span>'}</td>
-        <td>${noteCell(d, i)}</td></tr>`).join('')}
+        <td class="note">${noteCell(d, i)}</td></tr>`).join('')}
       </tbody></table></div><p class="muted" style="margin-top:8px">Times come from the database clock, not the tablet, unless a tag says otherwise. Selfies are kept for 90 days. Notes are remarks only: they don’t change the times or hours.</p></div>` : ''}
   </div>`;
   document.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => showSelfies(T.rows[+b.dataset.ph]));
@@ -1363,7 +1372,7 @@ function plDrinkForm(id){
       plan = {row, lines};
       $('pl_rev').innerHTML = `<div class="review"><b>Confirm these ${esc(L.name)} prices</b><ul>${lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul><small>${esc(usedBy(L.id))}. Tablets update within 5 minutes.</small></div>`;
       document.querySelectorAll('#sheet input').forEach(i => i.disabled = true); $('pl_clear').hidden = true;   // pl_sold included
-      $('pl_save').textContent = 'Confirm & publish'; $('pl_save').disabled = false; return;   // second tap publishes
+      $('pl_save').textContent = 'Confirm & publish'; $('pl_save').disabled = false; intoView($('pl_rev')); return;   // second tap publishes
     }
     const empty = PL_APPS.every(([k]) => !plan.row[k]) && plan.row.sold==null;
     const r = empty ? await sb.from('price_list_drinks').delete().eq('list_id', L.id).eq('menu_item_id', id).select()
@@ -1386,7 +1395,7 @@ function plToppingForm(id){
       if(was===now && (o!=null)===(keep!=null)){ closeEditor(); return }
       plan = {keep};
       $('pl_rev').innerHTML = `<div class="review"><b>Confirm this ${esc(L.name)} price</b><ul><li>${esc(t.name)}: ${peso(was)} → ${peso(now)}${keep==null?' (Standard)':''}</li></ul><small>${esc(usedBy(L.id))}.</small></div>`;
-      $('pl_tp').disabled = true; $('pl_save').textContent = 'Confirm & publish'; $('pl_save').disabled = false; return;
+      $('pl_tp').disabled = true; $('pl_save').textContent = 'Confirm & publish'; $('pl_save').disabled = false; intoView($('pl_rev')); return;
     }
     const r = plan.keep==null ? await sb.from('price_list_toppings').delete().eq('list_id', L.id).eq('topping_id', id).select()
       : await sb.from('price_list_toppings').upsert({list_id:L.id, topping_id:id, price:plan.keep}).select();
@@ -1455,6 +1464,9 @@ function drawEditor(){
   if($('e_back')) $('e_back').onclick = () => { ED.form = readForm(); ED.review = null; drawEditor() };
   if($('e_save')) $('e_save').onclick = saveEdit;
   if(ED.review) [...bg.querySelectorAll('input,select')].forEach(i => i.disabled = true);
+  // HQ check 12.12.2026: the confirm box (or an error) opened below the edge of the screen, so Save looked like it did nothing
+  const show = bg.querySelector('.review') || (ED.err && bg.querySelector('.callout'));
+  intoView(show);
 }
 function readForm(){ const o = {}; document.querySelectorAll('#sheet input, #sheet select').forEach(i => o[i.id] = i.type==='checkbox' ? i.checked : i.value); return o }
 function restoreForm(o){ Object.entries(o).forEach(([k,v]) => { const i = $(k); if(!i) return; if(i.type==='checkbox') i.checked = v; else i.value = v });
@@ -1673,13 +1685,13 @@ function showMenuPlan(plan){
   const list = (title, items) => items.length ? `<h3>${title} (${items.length})</h3><ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>` : '';
   if(errors.length){
     $('u_out').innerHTML = `<div class="callout"><b>Fix ${errors.length===1?'this':'these '+errors.length+' things'} in the file, then upload it again. Nothing was changed.</b><ul>${errors.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>${errors.length>30?`<p>…and ${errors.length-30} more.</p>`:''}</div>`;
-    return;
+    intoView($('u_out')); return;
   }
   if(!n){ $('u_out').innerHTML = `<div class="okmsg">The file matches the menu exactly. Nothing to change.</div>`; return }
   $('u_out').innerHTML = `<div class="review"><b>${n} change${n===1?'':'s'} to publish</b>${list('Drinks', changes.drinks)}${list('Toppings', changes.toppings)}${list('Promos', changes.promos)}
       <p class="muted">Items not in the file stay as they are.</p></div>
     <div class="btnrow"><button class="btn" id="u_cancel">Cancel</button><button class="primary" id="u_go">Confirm & publish</button></div>`;
-  $('u_cancel').onclick = closeEditor;
+  $('u_cancel').onclick = closeEditor; intoView($('u_out'));
   busy($('u_go'), 'Publishing…', async () => {
     const done = [];
     for(const [table, rows] of Object.entries(writes)){
@@ -2176,7 +2188,9 @@ function openSheet(title, inner){
   bg.addEventListener('click', e => { if(e.target===bg) closeEditor() });
   $('s_x').onclick = closeEditor;
 }
-const sheetErr = m => { const e = $('s_err'); if(e) e.innerHTML = m ? `<div class="callout">${esc(m)}</div>` : '' };
+// HQ check 12.12.2026: confirm boxes and errors can open below the edge of a sheet; bring them into view
+const intoView = el => { if(el) el.scrollIntoView({block:'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}) };
+const sheetErr = m => { const e = $('s_err'); if(e){ e.innerHTML = m ? `<div class="callout">${esc(m)}</div>` : ''; if(m) intoView(e) } };
 // a button that runs fn; on failure the sheet stays open with the reason
 function busy(btn, label, fn){
   btn.onclick = async () => { const t = btn.textContent; btn.disabled = true; btn.textContent = label; sheetErr('');
