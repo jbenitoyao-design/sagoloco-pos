@@ -395,7 +395,7 @@ async function cleanOldSelfies(){
 
 // ---------- data ----------
 // Sales for any period (B-19). Dates are Manila calendar dates as 'YYYY-MM-DD'; a range is [from, to).
-const SALE_COLS = 'id,store_id,sale_no,crew_id,channel,pay,gross,discount,total,tendered,change_due,created_at,voided_at,void_reason,scratch_due,scratch_given,upsell_offer,upsell_result,' +
+const SALE_COLS = 'id,store_id,shift_id,sale_no,crew_id,channel,pay,gross,discount,total,tendered,change_due,created_at,voided_at,void_reason,scratch_due,scratch_given,upsell_offer,upsell_result,' +
   'sale_lines(menu_item_id,size,qty,base_price,toppings,toppings_price,promo_id,discount,net,sc_type)';
 const CH = {walkin:'Walk-in', grab:'Grab', panda:'Foodpanda'};
 const PERIODS = [['day','Day'],['week','Week'],['month','Month'],['year','Year'],['custom','Custom']];
@@ -559,6 +559,7 @@ async function load(quiet){
   }finally{ if(seq === loadSeq){ V.loading = false; syncDownload(); if($('body')) $('body').classList.remove('skel') } }
   try{ if(V.tab==='sales' && $('body')) renderBody() }
   catch(e){ failBox($('body'), 'sales', () => load(), e) }
+  loadReports(R, seq);
 }
 
 // C-25 (12.01.2026): each crew's yes-rate vs the store's own rate ("the line"). Crew need 20 answers to be rated.
@@ -901,14 +902,136 @@ function renderBody(){
     </div>
     ${multi ? `<div class="card span8"><h2>Busiest hours</h2>${barChart('hours', charts.hours, 'Busiest')}</div>` : ''}
     ${storeRows ? `<div class="card span4"><h2>By store</h2><table><thead><tr><th>Store</th><th class="r">Txns</th><th class="r">Sales</th><th class="r">Share</th></tr></thead><tbody>${storeRows}</tbody></table></div>` : ''}
+    <div class="card span12" id="zcard"></div>
+    ${V.role==='hq' || V.role==='franchisee' ? '<div class="card span12" id="sccard"></div>' : ''}
     <div class="card span12" id="transactions"><div class="sec" style="margin:0 0 8px"><h2 style="margin:0">Transactions · ${tx.length.toLocaleString('en-PH')}${m.voids?` (${m.voids} voided)`:''}</h2><span class="muted">Newest first</span></div>
       <div class="tablewrap"><table class="tx"><thead><tr><th>${multi?'Date & time':'Time'}</th>${allStores?'<th>Store</th>':''}<th>Sale</th><th>Crew</th><th>Type</th><th>Items</th><th class="r">Total</th></tr></thead>
         <tbody>${shown.map(txRow).join('')}</tbody></table></div>
       ${tx.length > shown.length ? `<button class="btn" id="txmore" style="margin-top:10px">Show ${Math.min(100, tx.length-shown.length)} more</button>` : ''}
     </div></div>`;
-  bindCharts(charts); bindBreakdown();
+  bindCharts(charts); bindBreakdown(); renderReports();
   if($('txmore')) $('txmore').onclick = () => { V.txLimit += 100; renderBody() };
   document.querySelectorAll('[data-void]').forEach(b => b.onclick = () => openVoid(b.dataset.void));
+}
+
+// ---------- B-05 reports (12.13.2026): Z report history + Senior / PWD record, for the period and store on screen ----------
+// Shifts are listed by the day they opened (same as the tablet's "Day total · Z reports"). A shift's Z report uses ALL its sales,
+// even ones after the end of the period (fetched by shift), so it always matches the Z report printed on the tablet.
+const repKey = R => R.from + '|' + R.to + '|' + V.store;
+async function loadReports(R, seq){
+  const key = repKey(R);
+  if(V.rep && V.rep.key === key && !R.live) return renderReports();
+  const rep = {key, shifts:null, sales:{}, sc:null, scErr:null};
+  try{
+    const out = [];
+    for(let i=0;;i+=1000){
+      let q = sb.from('shifts').select('id,store_id,crew_id,opened_at,start_cash,closed_at,counted_cash')
+        .gte('opened_at', R.from+'T00:00:00+08:00').lt('opened_at', R.to+'T00:00:00+08:00').order('opened_at').order('id').range(i, i+999);
+      if(V.store!=='all') q = q.eq('store_id', V.store);
+      const r = await q; if(r.error) throw r.error;
+      out.push(...r.data); if(r.data.length < 1000) break;
+    }
+    const end = Date.parse(R.to+'T00:00:00+08:00');
+    const late = out.filter(sh => (sh.closed_at ? Date.parse(sh.closed_at) : Date.now()) >= end).map(sh => sh.id);
+    (V.data||[]).forEach(x => { if(x.shift_id) (rep.sales[x.shift_id] = rep.sales[x.shift_id] || []).push(x) });
+    for(const id of late){   // rare: a shift that runs past the end of the period
+      const r = await sb.from('sales').select(SALE_COLS).eq('shift_id', id).order('created_at'); if(r.error) throw r.error;
+      rep.sales[id] = r.data;
+    }
+    rep.shifts = out;
+  }catch(e){ rep.shifts = null }
+  if(V.role==='hq' || V.role==='franchisee'){
+    try{
+      const ids = V.store==='all' ? V.stores.map(x=>x.id) : [V.store];
+      const a = Date.parse(R.from+'T00:00:00+08:00'), b = Date.parse(R.to+'T00:00:00+08:00');
+      const res = await Promise.all(ids.map(id => sb.rpc('senior_pwd_log', {p_store:id, p_from:addDays(R.from,-1), p_to:R.to})
+        .then(r => { if(r.error) throw r.error; return r.data.map(x => Object.assign({store_id:id}, x)) })));
+      // the database's day edges aren't Manila time: ask one day wider on each side and cut here
+      rep.sc = res.flat().filter(x => { const t = Date.parse(x.sold_at); return t >= a && t < b }).sort((x,y) => Date.parse(y.sold_at) - Date.parse(x.sold_at));   // newest first, like the shifts
+    }catch(e){ rep.scErr = e }
+  }
+  if(seq !== loadSeq) return;
+  V.rep = rep; renderReports();
+}
+function zSum(sh){
+  const all = (V.rep && V.rep.sales[sh.id]) || [], ok = all.filter(s => !s.voided_at), add = (o,k,v) => o[k] = (o[k]||0) + v;
+  const m = {all, ok, n:ok.length, net:0, disc:0, cash:0, pay:{}, ch:{}, promos:{}, mix:{}, voids:all.filter(s => s.voided_at), scDue:0, scGiven:0};
+  ok.forEach(s => {
+    const t = Number(s.total); m.net += t; m.disc += Number(s.discount||0); if(s.pay==='cash') m.cash += t; add(m.pay, s.pay, t); add(m.ch, s.channel, t);
+    m.scDue += s.scratch_due||0; m.scGiven += s.scratch_given||0;
+    (s.sale_lines||[]).forEach(l => {
+      const k = (V.menu[l.menu_item_id]||l.menu_item_id) + ' (' + (SIZE[l.size]||l.size) + ')';
+      const x = m.mix[k] = m.mix[k] || {q:0, amt:0, id:l.menu_item_id}; x.q += l.qty; x.amt += Number(l.net);
+      if(l.promo_id){ const pn = V.promos[l.promo_id]||l.promo_id, p = m.promos[pn] = m.promos[pn] || {q:0, amt:0}; p.q += l.qty; p.amt += Number(l.discount||0) }
+    });
+  });
+  m.expected = Number(sh.start_cash) + m.cash;
+  m.diff = sh.counted_cash == null ? null : Math.round((Number(sh.counted_cash) - m.expected)*100)/100;
+  return m;
+}
+const zWhen = sh => fmtD(dateOf(sh.opened_at), {weekday:'short', month:'short', day:'numeric'}) + ' · ' + timePH(sh.opened_at) + ' – ' + (sh.closed_at ? timePH(sh.closed_at) : 'still open');
+const overShort = d => d == null ? '<span class="muted">Not counted</span>' : Math.abs(d) < 0.01 ? '<span class="tag good" style="margin:0">Balanced</span>'
+  : `<span class="tag warn" style="margin:0">${d > 0 ? 'Over' : 'Short'} ${peso(Math.abs(d))}</span>`;
+// Names + ID numbers: HQ only for now (JB to decide on franchisees, 12.13.2026; the nightly franchisee email leaves names out too)
+const scNames = () => V.role==='hq';
+const csvSave = (rows, kind) => saveBlob(new Blob([toCSV(rows)], {type:'text/csv;charset=utf-8'}), fileBase().replace('SagoLoco_Sales', 'SagoLoco_' + kind) + '.csv');
+function renderReports(){
+  const el = $('zcard'); if(!el) return;
+  const rep = V.rep && V.rep.key === repKey(V.R || range()) ? V.rep : null, allStores = V.store==='all' && V.stores.length > 1;
+  if(!rep) el.innerHTML = '<h2>Shifts · Z reports</h2><p class="muted">Loading shifts…</p>';
+  else if(!rep.shifts) el.innerHTML = '<h2>Shifts · Z reports</h2><p class="muted">Couldn’t load the shifts. Check the internet, then refresh.</p>';
+  else {
+    const list = rep.shifts.slice().reverse(), sums = list.map(zSum);
+    const off = sums.filter(m => m.diff != null && Math.abs(m.diff) >= 0.01).length;
+    el.innerHTML = `<div class="sec" style="margin:0 0 8px"><h2 style="margin:0">Shifts · Z reports · ${list.length}</h2>${list.length ? '<button class="btn" id="z_csv">⬇ CSV</button>' : ''}</div>
+      ${list.length ? `<p class="muted" style="margin:0 0 8px">${off ? `<b>${off}</b> shift${off===1?'':'s'} over or short. ` : 'Every counted drawer balanced. '}Tap a shift to open its Z report.</p>
+      <div class="tablewrap"><table class="tx att"><thead><tr><th>Shift</th>${allStores?'<th>Store</th>':''}<th>Opened by</th><th class="r">Sales</th><th class="r">Net sales</th><th class="r">Expected cash</th><th class="r">Counted</th><th>Drawer</th></tr></thead>
+      <tbody>${list.map((sh,i) => { const m = sums[i]; return `<tr data-z="${sh.id}" style="cursor:pointer"><td><button class="linkbtn">${esc(zWhen(sh))}</button></td>${allStores?`<td>${esc(storeName(sh.store_id))}</td>`:''}
+        <td>${esc(V.crew[sh.crew_id]||'—')}</td><td class="r num">${m.n}</td><td class="r num">${peso(m.net)}</td><td class="r num">${peso(m.expected)}</td>
+        <td class="r num">${sh.counted_cash==null?'—':peso(Number(sh.counted_cash))}</td><td>${sh.closed_at ? overShort(m.diff) : '<span class="tag" style="margin:0">Open</span>'}</td></tr>` }).join('')}</tbody></table></div>`
+      : '<p class="muted">No shifts opened in this period.</p>'}`;
+    el.querySelectorAll('tr[data-z]').forEach(tr => tr.onclick = () => openZ(tr.dataset.z));
+    if($('z_csv')) $('z_csv').onclick = () => csvSave(list.map((sh,i) => { const m = sums[i], r2 = v => Math.round(v*100)/100; return {'Date':dateOf(sh.opened_at), 'Store':storeName(sh.store_id),
+      'Opened by':V.crew[sh.crew_id]||'', 'Opened':timePH(sh.opened_at), 'Closed':sh.closed_at ? dateOf(sh.closed_at)+' '+timePH(sh.closed_at) : 'Still open', 'Sales':m.n,
+      'Net sales':r2(m.net), 'Discounts':r2(m.disc), 'Starting cash':Number(sh.start_cash), 'Cash sales':r2(m.cash), 'Expected cash':r2(m.expected),
+      'Counted cash':sh.counted_cash==null ? '' : Number(sh.counted_cash), 'Over (+) / short (-)':m.diff==null ? '' : m.diff, 'Voids':m.voids.length} }), 'Z_reports');
+  }
+  const sc = $('sccard'); if(!sc) return;
+  if(!rep) sc.innerHTML = '<h2>Senior / PWD record</h2><p class="muted">Loading…</p>';
+  else if(rep.scErr || !rep.sc) sc.innerHTML = '<h2>Senior / PWD record</h2><p class="muted">Couldn’t load the Senior / PWD record. Check the internet, then refresh.</p>';
+  else {
+    const tot = rep.sc.reduce((a,x) => a + Number(x.discount), 0);
+    sc.innerHTML = `<div class="sec" style="margin:0 0 8px"><h2 style="margin:0">Senior / PWD record · ${rep.sc.length}</h2>${rep.sc.length ? '<button class="btn" id="sc_csv">⬇ CSV</button>' : ''}</div>
+      ${rep.sc.length ? `<p class="muted" style="margin:0 0 8px">Discounts given: <b>${peso(tot)}</b>. ${scNames() ? 'Names and ID numbers are private: only HQ can see them. ' : ''}Voided sales are left out.</p>
+      <div class="tablewrap"><table class="tx att"><thead><tr><th>Date & time</th>${allStores?'<th>Store</th>':''}<th>Sale</th><th>Type</th>${scNames()?'<th>Name</th><th>ID no.</th>':''}<th class="r">Discount</th></tr></thead>
+      <tbody>${rep.sc.map(x => `<tr><td class="num">${esc(fmtD(dateOf(x.sold_at)))} ${esc(timePH(x.sold_at))}</td>${allStores?`<td>${esc(storeName(x.store_id))}</td>`:''}<td class="num">#${x.sale_no}</td>
+        <td>${esc(x.sc_type)}</td>${scNames()?`<td>${esc(x.sc_name||'')}</td><td class="num">${esc(x.sc_id_no||'')}</td>`:''}<td class="r num">${peso(Number(x.discount))}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">No Senior or PWD discounts in this period.</p>'}`;
+    if($('sc_csv')) $('sc_csv').onclick = () => csvSave(rep.sc.map(x => ({'Date':dateOf(x.sold_at), 'Time':timePH(x.sold_at), 'Store':storeName(x.store_id),
+      'Sale #':x.sale_no, 'Type':x.sc_type, ...(scNames() ? {'Name':x.sc_name||'', 'ID no.':x.sc_id_no||''} : {}), 'Discount':Number(x.discount)})), 'Senior_PWD');
+  }
+}
+function openZ(id){
+  const sh = V.rep && (V.rep.shifts||[]).find(x => x.id===id); if(!sh) return;
+  const m = zSum(sh), sc = ((V.rep && V.rep.sc) || []).filter(x => x.store_id===sh.store_id && m.ok.some(s => s.sale_no===x.sale_no));
+  const rows = (o, f) => Object.entries(o).sort((a,b) => (b[1].amt ?? b[1]) - (a[1].amt ?? a[1])).map(f).join('');
+  const row = (l, r) => `<div class="row"><span class="l">${l}</span><span class="r num">${r}</span></div>`;
+  const canSee = V.role==='hq' || V.role==='franchisee';
+  openSheet('Z report · ' + storeName(sh.store_id), `<p><b>${esc(V.crew[sh.crew_id]||'—')}’s shift</b> · ${esc(zWhen(sh))}<br><span class="muted">Same numbers as the Z report on the store tablet. Internal record, not an official invoice.</span></p>
+    <div class="rows">${row('Net sales', '<b>'+peso(m.net)+'</b>')}${row('Sales', m.n)}${row('Average sale', peso(m.n ? m.net/m.n : 0))}</div>
+    <h3>Cash drawer</h3><div class="rows">${row('Starting cash', peso(Number(sh.start_cash)))}${row('Cash sales', peso(m.cash))}${row('Expected', '<b>'+peso(m.expected)+'</b>')}
+      ${row('Counted', sh.counted_cash==null ? '—' : '<b>'+peso(Number(sh.counted_cash))+'</b>')}${row('Drawer', sh.closed_at ? overShort(m.diff) : 'Shift still open')}</div>
+    <h3>By payment</h3><div class="rows">${Object.entries(m.pay).map(([k,v]) => row(PAY[k]||k, peso(v))).join('') || '<p class="muted">None</p>'}</div>
+    <h3>By order source</h3><div class="rows">${Object.entries(m.ch).map(([k,v]) => row(CH[k]||k, peso(v))).join('') || '<p class="muted">None</p>'}</div>
+    <h3>Promos &amp; discounts · ${peso(m.disc)}</h3><div class="rows">${rows(m.promos, ([k,v]) => row(esc(k)+' × '+v.q, '−'+peso(v.amt))) || '<p class="muted">No promos used</p>'}</div>
+    ${m.scDue ? `<h3>Scratch cards</h3><div class="rows">${row('Given', m.scGiven + ' of ' + m.scDue)}</div>` : ''}
+    ${canSee ? `<h3>Senior / PWD · ${sc.length}</h3>${sc.length ? `<div class="tablewrap"><table class="tx att"><thead><tr><th>Sale</th><th>Type</th>${scNames()?'<th>Name</th><th>ID no.</th>':''}<th class="r">Discount</th></tr></thead><tbody>
+      ${sc.map(x => `<tr><td class="num">#${x.sale_no}</td><td>${esc(x.sc_type)}</td>${scNames()?`<td>${esc(x.sc_name||'')}</td><td class="num">${esc(x.sc_id_no||'')}</td>`:''}<td class="r num">${peso(Number(x.discount))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No Senior or PWD discounts</p>'}` : ''}
+    <h3>Product mix</h3><div class="tablewrap"><table class="tx att"><thead><tr><th>Drink</th><th class="r">Qty</th><th class="r">Sales</th></tr></thead><tbody>
+      ${rows(m.mix, ([k,v]) => `<tr><td>${lineChip(V.mcode[v.id])}${esc(k)}</td><td class="r num">${v.q}</td><td class="r num">${peso(v.amt)}</td></tr>`) || '<tr><td colspan="3" class="muted">No sales</td></tr>'}</tbody></table></div>
+    <h3>Voids · ${m.voids.length}</h3><div class="rows">${m.voids.map(s => row('#'+s.sale_no+' · '+esc(s.void_reason||''), peso(Number(s.total)))).join('') || '<p class="muted">No voided sales</p>'}</div>
+    <div class="btnrow" style="margin-top:14px"><button class="btn" id="z_close">Close</button></div>`);
+  $('z_close').onclick = closeEditor;
 }
 
 // ---------- void from the office (HQ: any store; franchisee: own stores). The database stamps the time and who did it,
