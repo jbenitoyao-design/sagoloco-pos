@@ -972,8 +972,9 @@ function zSum(sh){
 const zWhen = sh => fmtD(dateOf(sh.opened_at), {weekday:'short', month:'short', day:'numeric'}) + ' · ' + timePH(sh.opened_at) + ' – ' + (sh.closed_at ? timePH(sh.closed_at) : 'still open');
 const overShort = d => d == null ? '<span class="muted">Not counted</span>' : Math.abs(d) < 0.01 ? '<span class="tag good" style="margin:0">Balanced</span>'
   : `<span class="tag warn" style="margin:0">${d > 0 ? 'Over' : 'Short'} ${peso(Math.abs(d))}</span>`;
-// Names + ID numbers: HQ only for now (JB to decide on franchisees, 12.13.2026; the nightly franchisee email leaves names out too)
-const scNames = () => V.role==='hq';
+// Names + ID numbers: HQ + the store's franchisee (JB 12.13.2026: franchisees keep their own store's Senior/PWD log). The database
+// function only ever returns the franchisee's own stores. The nightly franchisee EMAIL still leaves names out.
+const scNames = () => V.role==='hq' || V.role==='franchisee';
 const csvSave = (rows, kind) => saveBlob(new Blob([toCSV(rows)], {type:'text/csv;charset=utf-8'}), fileBase().replace('SagoLoco_Sales', 'SagoLoco_' + kind) + '.csv');
 function renderReports(){
   const el = $('zcard'); if(!el) return;
@@ -1002,7 +1003,7 @@ function renderReports(){
   else {
     const tot = rep.sc.reduce((a,x) => a + Number(x.discount), 0);
     sc.innerHTML = `<div class="sec" style="margin:0 0 8px"><h2 style="margin:0">Senior / PWD record · ${rep.sc.length}</h2>${rep.sc.length ? '<button class="btn" id="sc_csv">⬇ CSV</button>' : ''}</div>
-      ${rep.sc.length ? `<p class="muted" style="margin:0 0 8px">Discounts given: <b>${peso(tot)}</b>. ${scNames() ? 'Names and ID numbers are private: only HQ can see them. ' : ''}Voided sales are left out.</p>
+      ${rep.sc.length ? `<p class="muted" style="margin:0 0 8px">Discounts given: <b>${peso(tot)}</b>. ${scNames() ? 'Names and ID numbers are private: only HQ and the store’s owner can see them. ' : ''}Voided sales are left out.</p>
       <div class="tablewrap"><table class="tx att"><thead><tr><th>Date & time</th>${allStores?'<th>Store</th>':''}<th>Sale</th><th>Type</th>${scNames()?'<th>Name</th><th>ID no.</th>':''}<th class="r">Discount</th></tr></thead>
       <tbody>${rep.sc.map(x => `<tr><td class="num">${esc(fmtD(dateOf(x.sold_at)))} ${esc(timePH(x.sold_at))}</td>${allStores?`<td>${esc(storeName(x.store_id))}</td>`:''}<td class="num">#${x.sale_no}</td>
         <td>${esc(x.sc_type)}</td>${scNames()?`<td>${esc(x.sc_name||'')}</td><td class="num">${esc(x.sc_id_no||'')}</td>`:''}<td class="r num">${peso(Number(x.discount))}</td></tr>`).join('')}</tbody></table></div>`
