@@ -324,7 +324,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-12.2';
+const APP_VERSION = '2026-12-13.1';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -1360,10 +1360,11 @@ function renderZ(sh, again){
 // ---- time clock: selfie in/out and breaks, separate from who runs the register ----
 const TC_LABEL = {in:'Time in', bstart:'Start break', bend:'End break', out:'Time out'};
 // ---- who is selling (C-29, JB 12.02.2026): a sale is saved under the person at the counter, and that person must be on the clock.
-// 11.29: Neil timed out at 2:04 PM but 19 more sales were saved under her name. Now Charge stops when the seller is timed out or
-// on break: time them in / end the break, or pick who is selling (their PIN). The shift (cash) stays with whoever opened it.
+// 11.29: Neil timed out at 2:04 PM but 19 more sales were saved under her name. Now Charge stops when the seller is timed out
+// or not timed in: time them in, or pick who is selling (their PIN). Crew on break may still charge (JB 12.13.2026, Caruahan).
+// The shift (cash) stays with whoever opened it.
 const seller = () => S.shift ? (S.shift.counter || S.shift.crewId) : null;
-const onDuty = id => crewDay(id).status === 'in';
+const onDuty = id => crewDay(id).status !== 'out';
 function askWhoSells(){
   if(MODE==='preview' || !S.shift) return false;
   const id = seller(); if(!id || onDuty(id)) return false;
@@ -1376,15 +1377,15 @@ function renderWhoSells(){
     S.shift.counter = c.id; save(); closeScreen(); renderTop(); toast('Selling now: ' + crewName(c.id));
     const up = !UI.ups && upsellPlan(UI.cart); if(up) askUpsell(up); else openPay(); return;
   }
-  const last = d.ev.filter(e=>e.type===d.status.replace('break','bstart')).pop();
-  const why = d.status==='break' ? `${nm} is on break` : d.ev.length ? `${nm} is timed out` : `${nm} hasn’t timed in today`;
+  const last = d.ev.filter(e=>e.type==='out').pop();
+  const why = d.ev.length ? `${nm} is timed out` : `${nm} hasn’t timed in today`;
   const others = S.crew.filter(x => x.id!==id && onDuty(x.id));
   const body = c ? pinHtml(wsc, 'wspin') : `
-    <p>Sales are saved under the person at the counter. ${d.status==='break' ? 'End the break first, or pick who is covering.' : 'Time in first, or pick who is selling.'}</p>
-    <button class="charge" data-act="wsclock">${d.status==='break' ? 'End ' + nm + '’s break' : 'Time in ' + nm}</button>
+    <p>Sales are saved under the person at the counter. Time in first, or pick who is selling.</p>
+    <button class="charge" data-act="wsclock">Time in ${nm}</button>
     ${others.length ? `<h3 style="margin-top:6px">Someone else is selling</h3><div class="row" style="flex-wrap:wrap;gap:8px">${others.map(x=>`<button class="btn" data-act="wscrew" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>`
       : '<p class="hint">Nobody else is timed in. Whoever is selling must time in first.</p>'}`;
-  showScreen(`<div class="panel"><div class="row"><div><h3 class="eyebrow">Before you charge</h3><h1>${why}${last && d.status!=='break' && d.ev.length ? ' · ' + fmtTime(last.at) : ''}</h1></div><button class="x" data-act="${c?'wsback':'closescreen'}" aria-label="Back">×</button></div>
+  showScreen(`<div class="panel"><div class="row"><div><h3 class="eyebrow">Before you charge</h3><h1>${why}${last ? ' · ' + fmtTime(last.at) : ''}</h1></div><button class="x" data-act="${c?'wsback':'closescreen'}" aria-label="Back">×</button></div>
     ${body}${demoPinHint()}</div>`);
 }
 const isToday = t => new Date(t).toDateString() === new Date().toDateString();
