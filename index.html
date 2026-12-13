@@ -10,7 +10,7 @@
 /* Layout: one-screen counter app. Menu grid fills the left, the order ticket rails on the right; on phones the ticket folds into a bottom bar. */
 :root{
   --bg:#F4F3F6; --surface:#FFFFFF; --surface-2:#ECEAF0; --ink:#251C2E; --muted:#6B6475; --line:#DEDAE4;
-  --accent:#F2A20C; --accent-ink:#251C2E; --hi:#6B3FA0; --hi-ink:#FFFFFF; --ube:#6B3FA0; --good:#1E8549; --bad:#C2412D; --good-bg:#E3F3E9; --bad-bg:#FBE7E3;
+  --accent:#F2A20C; --accent-ink:#251C2E; --hi:#6B3FA0; --hi-ink:#FFFFFF; --ube:#6B3FA0; --ube-ink:#FFFFFF; --good:#1E8549; --bad:#C2412D; --bad-ink:#FFFFFF; --good-bg:#E3F3E9; --bad-bg:#FBE7E3;
   --s-mango:#E99A06; --s-ube:#7B4BB5; --s-classic:#23968A; --s-ova:#8A5A3C; --s-kitkat:#D3392F; --s-cafe:#5A6B7B;
   --shadow:0 10px 40px rgba(37,28,46,.18);
   --f-display:"Bricolage Grotesque","Avenir Next",system-ui,sans-serif;
@@ -19,13 +19,13 @@
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#141118; --surface:#1E1A24; --surface-2:#2A2432; --ink:#F2EEF6; --muted:#A99FB3; --line:#383040;
-  --accent:#F5B23A; --accent-ink:#1A1420; --hi:#B892E6; --hi-ink:#1A1420; --ube:#B892E6; --good:#55C987; --bad:#F27560; --good-bg:#183324; --bad-bg:#3A1C17;
+  --accent:#F5B23A; --accent-ink:#1A1420; --hi:#B892E6; --hi-ink:#1A1420; --ube:#B892E6; --ube-ink:#1A1420; --good:#55C987; --bad:#F27560; --bad-ink:#1A1420; --good-bg:#183324; --bad-bg:#3A1C17;
   --s-mango:#F5B23A; --s-ube:#A97FE0; --s-classic:#45C0B2; --s-ova:#C08A64; --s-kitkat:#F0675C; --s-cafe:#9AA9B8;
   --shadow:0 10px 40px rgba(0,0,0,.5); color-scheme:dark;
 }}
 :root[data-theme="dark"]{
   --bg:#141118; --surface:#1E1A24; --surface-2:#2A2432; --ink:#F2EEF6; --muted:#A99FB3; --line:#383040;
-  --accent:#F5B23A; --accent-ink:#1A1420; --hi:#B892E6; --hi-ink:#1A1420; --ube:#B892E6; --good:#55C987; --bad:#F27560; --good-bg:#183324; --bad-bg:#3A1C17;
+  --accent:#F5B23A; --accent-ink:#1A1420; --hi:#B892E6; --hi-ink:#1A1420; --ube:#B892E6; --ube-ink:#1A1420; --good:#55C987; --bad:#F27560; --bad-ink:#1A1420; --good-bg:#183324; --bad-bg:#3A1C17;
   --s-mango:#F5B23A; --s-ube:#A97FE0; --s-classic:#45C0B2; --s-ova:#C08A64; --s-kitkat:#F0675C; --s-cafe:#9AA9B8;
   --shadow:0 10px 40px rgba(0,0,0,.5); color-scheme:dark;
 }
@@ -67,7 +67,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 .mitem{width:100%;text-align:left;padding:16px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-weight:700;font-size:17px;display:flex;flex-direction:column;gap:2px}
 .mitem small{font-weight:500;font-size:13px;color:var(--muted)}
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
-.btn.danger{background:var(--bad);color:#fff;border-color:transparent}
+.btn.danger{background:var(--bad);color:var(--bad-ink);border-color:transparent}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .demo{background:var(--accent);color:var(--accent-ink)}
 .demo button{text-decoration:underline;font-weight:700}
@@ -128,7 +128,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 .x{width:44px;height:44px;border-radius:50%;background:var(--surface-2);font-size:20px;line-height:1;flex:none}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
 .pill{padding:12px 14px;border-radius:10px;border:1px solid var(--line);font-weight:600;font-size:15px;min-height:46px}
-.pill[aria-pressed="true"]{background:var(--ube);color:#fff;border-color:var(--ube)}
+.pill[aria-pressed="true"]{background:var(--ube);color:var(--ube-ink);border-color:var(--ube)}
 .sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .size{padding:22px 10px;min-height:88px;justify-content:center;border-radius:14px;background:var(--accent);color:var(--accent-ink);display:flex;flex-direction:column;align-items:center;gap:2px}
 .size b{font-family:var(--f-display);font-size:24px}
@@ -271,7 +271,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 .sheet h3{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600}
 .x{background:var(--chip)}
 .pill{border:0;background:var(--chip);border-radius:22px}
-.pill[aria-pressed="true"]{background:var(--ube);color:#fff}
+.pill[aria-pressed="true"]{background:var(--ube);color:var(--ube-ink)}
 .size b{font-weight:700}
 .field input{background:var(--surface-2);border:1px solid transparent;border-radius:10px}
 .field input:focus{outline:0;border-color:var(--ube);background:var(--surface)}
@@ -324,7 +324,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-12.1';
+const APP_VERSION = '2026-12-12.2';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
