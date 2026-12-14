@@ -326,7 +326,7 @@ const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
 const APP_VERSION = '2026-12-14.2';
 // urgent fix only: true = tablets switch at the next idle moment even mid-shift. Normal releases keep false (they wait for Close shift). Reset to false on the next release.
-const UPDATE_NOW = false;
+const UPDATE_NOW = false; // gate test
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
