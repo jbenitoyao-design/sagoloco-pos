@@ -9,7 +9,7 @@ Rules for any Claude (or person) changing this repo. Read before you edit. This 
 - `hq/index.html` — HQ, Franchise Admin and franchisee (Partner Portal) back office.
 - `sw.js` — offline copy. It must keep skipping `/hq` paths.
 - `CNAME` — domain. Never touch.
-- Database: Supabase (project URL + publishable key are in `index.html`; safe to be public). **No schema SQL lives here** yet. The owner's main Claude session runs database changes separately.
+- Database: Supabase (project URL + publishable key are in `index.html`; safe to be public). **No schema SQL lives here** (this repo is public). Database changes are released from the owner's private repo: a reviewed file goes into its release folder and GitHub runs it on live after a throwaway-copy check. If your change needs one, don't write SQL here: say exactly what is needed in the PR and stop.
 
 ## Before you start
 
