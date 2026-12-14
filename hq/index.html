@@ -1939,7 +1939,7 @@ function renderStore(el){
   const kv = (k,v) => `<div class="row"><span class="l muted">${k}</span><span class="r">${esc(v)}</span></div>`;
 
   const details = `<div class="card" id="store-details"><h2>${esc(s.name)} <span class="tag">${esc(storeLine(s))}</span>${s.active?'':'<span class="tag">Closed</span>'}</h2><div class="rows">
-      ${kv('Address', s.address || '—')}${kv('Type', s.company_owned ? 'Company-owned' : 'Franchise')}${kv('Tax', s.vat_registered ? 'VAT-registered' : 'Non-VAT')}${hq && P.lists ? kv('Prices', ((P.lists.find(l=>l.id===s.price_list_id)||{}).name) || 'Standard') : ''}</div>
+      ${kv('Address', s.address || '—')}${kv('Type', s.company_owned ? 'Company-owned' : 'Franchise')}${kv('Tax', s.vat_registered ? 'VAT-registered' : 'Non-VAT')}${kv('Delivery apps', appsTxt(s))}${hq && P.lists ? kv('Prices', ((P.lists.find(l=>l.id===s.price_list_id)||{}).name) || 'Standard') : ''}</div>
       ${hq ? `<button class="btn" id="editStore">Edit details</button>` : ''}</div>`;
 
   const frCard = !hq ? '' : `<div class="card" id="store-franchisee"><h2>Franchisee login</h2>
@@ -2326,6 +2326,10 @@ function confirmSheet(title, text, label, fn, danger){
 }
 async function runSheet(label, fn){ openSheet(label, `<p class="empty">${esc(label)}</p>`); try{ await fn() }catch(e){ sheetErr(e.message || NET) } }
 
+// B-03 (12.13.2026): which delivery apps a store is on; the tablet shows only these order buttons (walk-in always).
+const APPS = [['grab','Grab'],['panda','Foodpanda']];
+const storeApps = s => s && Array.isArray(s.delivery_apps) ? s.delivery_apps : ['grab','panda'];
+const appsTxt = s => APPS.filter(([k]) => storeApps(s).includes(k)).map(([,n]) => n).join(', ') || 'None (walk-in only)';
 function storeForm(s){
   const isNew = !s;
   openSheet(isNew ? 'Add store' : 'Edit store', `
@@ -2335,6 +2339,8 @@ function storeForm(s){
     <div class="field"><label for="f_addr">Address</label><input id="f_addr" autocomplete="off" value="${esc(s&&s.address?s.address:'')}"></div>
     <div class="field"><label for="f_type">Type</label><select id="f_type"><option value="fr" ${s&&!s.company_owned?'selected':''}>Franchise</option><option value="co" ${s&&s.company_owned?'selected':''}>Company-owned</option></select></div>
     <label class="switch"><span>VAT-registered store<br><small class="muted">Most small stores are non-VAT. This changes how Senior/PWD discounts are worked out.</small></span><input type="checkbox" id="f_vat" ${s&&s.vat_registered?'checked':''}></label>
+    <div class="field"><label>Delivery apps</label>${APPS.map(([k,n]) => `<label class="switch"><span>${n}</span><input type="checkbox" data-app="${k}" ${storeApps(s).includes(k)?'checked':''}></label>`).join('')}
+      <small>The store tablet shows an order button only for the apps ticked here (Walk-in is always there). Changes reach the tablet within 5 minutes.</small></div>
     ${P.lists && (P.lists.length || (s && s.price_list_id)) ? `<div class="field"><label for="f_pl">Price list</label><select id="f_pl"><option value="">Standard</option>${P.lists.filter(l => l.active || (s && s.price_list_id===l.id)).map(l=>`<option value="${esc(l.id)}" ${s&&s.price_list_id===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
       <small>The prices this store’s tablet charges. Make or change lists in HQ → Menu & prices.</small></div>` : ''}
     ${isNew ? '' : `<label class="switch"><span>Store is open<br><small class="muted">Closed stores move to the bottom of the list. Past sales stay.</small></span><input type="checkbox" id="f_open" ${s.active?'checked':''}></label>`}
@@ -2346,7 +2352,8 @@ function storeForm(s){
     if(!name) throw new Error('Enter the store name.');
     if(isNew && !/^[A-Z0-9]{2,6}$/.test(code)) throw new Error('Short code: 2 to 6 letters or numbers, no spaces.');
     if(isNew && P.stores.some(x=>x.code.toUpperCase()===code)) throw new Error(`${code} is already used by ${P.stores.find(x=>x.code.toUpperCase()===code).name}. Pick another code.`);
-    const data = {name, address: $('f_addr').value.trim() || null, company_owned: $('f_type').value==='co', vat_registered: $('f_vat').checked};
+    const data = {name, address: $('f_addr').value.trim() || null, company_owned: $('f_type').value==='co', vat_registered: $('f_vat').checked,
+      delivery_apps: [...document.querySelectorAll('[data-app]')].filter(x => x.checked).map(x => x.dataset.app)};
     if(!isNew) data.active = $('f_open').checked; else data.code = code;
     if($('f_pl')) data.price_list_id = $('f_pl').value || null;
     const r = isNew ? await sb.from('stores').insert(data).select() : await sb.from('stores').update(data).eq('id', s.id).select();
