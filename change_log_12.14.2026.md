@@ -1,5 +1,20 @@
 # Change log 12.14.2026
 
+## Tablet 2026-12-14.2: new versions wait until no shift is open
+
+**Why:** releases had to wait for after closing, so someone had to be awake late. Now any PR can be merged at any hour.
+
+**Change (`index.html` only):**
+- Self-update (C-24) still downloads a new version every 5 min, but switches only when the register is idle **and no shift is open** (after Close shift, or on the untouched Open-a-shift screen).
+- New `UPDATE_NOW` flag (default `false`). A release with `UPDATE_NOW = true` keeps the old rule: switch at the next idle moment, even mid-shift. For urgent fixes only.
+- Added `CLAUDE.md`: release rules for every session working in this repo.
+
+**Note:** this version itself installs under the old rule (next idle moment), because tablets on 2026-12-14.1 don't know the new one yet.
+
+**Database:** no change.
+
+**Checked:** inline script syntax; demo robot: shift open + new version = no switch; after Close shift = switches; `UPDATE_NOW = true` = switches mid-shift when idle; never during an order.
+
 ## Tablet 2026-12-14.1: crew on break can still punch orders
 
 **Reported:** Caruahan crew could not punch a customer's order while on break.
