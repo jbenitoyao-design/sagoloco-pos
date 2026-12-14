@@ -324,7 +324,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ube);outline-of
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-12.2';
+const APP_VERSION = '2026-12-13.2';
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
 const PREVIEW = new URLSearchParams(location.search).has('preview'), KEY_PREVIEW = 'slpos.preview.catalog';
 let sb = null;
@@ -358,8 +358,6 @@ const DEMO_MENU = [
   {id:'lush',       s:'classic',n:'Coco Lush',            sizes:{T:65,G:80},       del:null},
   {id:'ova',        s:'ova',   n:'Ova Shake',             sizes:{R:75,T:80,G:95},  del:{T:120,G:140}},
   {id:'lava',       s:'ova',   n:'Rocky Lava Overload',   sizes:{T:105,G:120},     del:null},
-  {id:'kk-frappe',  s:'kitkat',n:'KitKat Choco Frappe',   sizes:{R:90,T:95,G:110}, del:{T:165,G:185}},
-  {id:'kk-oreo',    s:'kitkat',n:'KitKat Oreo Overload',  sizes:{T:125,G:115},     del:null},
   {id:'mocha',      s:'cafe',  n:'Café Mocha Smoothie',   sizes:{R:90,T:95,G:115}, del:{T:150,G:170}}
 ];
 DEMO_MENU.forEach(d => { if(!('panda' in d)) d.panda = d.del });
@@ -415,7 +413,9 @@ function applyLiveCatalog(cat){
   PROMOS = cat.promos.filter(p=>p.active).map(p=>Object.assign(p.kind==='free' ? {id:p.id, n:p.name, free:true} : p.kind==='amount' ? {id:p.id, n:p.name, amt:+p.amount} : p.kind==='upsize' ? {id:p.id, n:p.name, upsize:true} : p.kind==='freetop' ? {id:p.id, n:p.name, freetop:true} : p.kind==='mark' ? {id:p.id, n:p.name, mark:true} : {id:p.id, n:p.name, pct:+p.pct},
     // optional limits from HQ: only these drinks / only this size (e.g. Frequency reward = Tall Regal Mango)
     p.drinks && p.drinks.length ? {drinks:p.drinks} : {}, p.size ? {size:p.size} : {}));
-  STORE = {name:cat.store.name, vat:!!cat.store.vat_registered, prices: pl.name || 'Standard', line: cat.store.code && cat.store.store_no ? cat.store.code + '-' + String(cat.store.store_no).padStart(2,'0') : ''};
+  // B-03 (12.13.2026): delivery apps this store is on, set per store in HQ → Stores. Missing = both (older data, HQ preview).
+  const apps = Array.isArray(cat.store.delivery_apps) ? cat.store.delivery_apps : ['grab','panda'];
+  STORE = {name:cat.store.name, vat:!!cat.store.vat_registered, apps, prices: pl.name || 'Standard', line: cat.store.code && cat.store.store_no ? cat.store.code + '-' + String(cat.store.store_no).padStart(2,'0') : ''};
   indexCatalog();
 }
 indexCatalog();
@@ -452,7 +452,7 @@ function seed(){
     mk(16,22,'walkin','cash',[mkLine('choco','R','walkin',[], null, 2)],150),
     mk(17,25,'walkin','cash',[mkLine('gm-graham','T','walkin'),mkLine('ube-dn','T','walkin',[],'freq-ube')],100),
     mk(18,18,'panda','panda',[mkLine('ova','G','panda')]),
-    mk(18,43,'walkin','cash',[mkLine('kk-frappe','T','walkin'),mkLine('gm-oreo','G','walkin',['cheese'],'scpwd')],500)
+    mk(18,43,'walkin','cash',[mkLine('ova','T','walkin'),mkLine('gm-oreo','G','walkin',['cheese'],'scpwd')],500)   // KitKat phased out 12.13.2026 (v29)
   ];
   demo[7].lines[1].sc = {type:'Senior', name:'Sample Customer', id:'OSCA 0000-0000'};
   let no = 20612;
@@ -467,7 +467,11 @@ function seed(){
 
 // ---- money ----
 // poka-yoke (C-18): every cash box reads "1,500" or "₱1 500" as 1500 (parseFloat alone read it as ₱1); negative or junk = not a number
-const amt = v => { const n = Number(String(v ?? '').replace(/[₱,\s]/g, '')); return String(v ?? '').trim() !== '' && isFinite(n) && n >= 0 ? n : NaN };
+// fuzz test 12.13.2026: "1e9" read as ₱1,000,000,000 and the sale could never reach the server (too big for the database).
+// Plain amounts only (digits, optional centavos), never above MAX_CASH: a bigger number is always a typing slip.
+const MAX_CASH = 100000;
+const amt = v => { const s = String(v ?? '').replace(/[₱,\s]/g, ''); if(!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return NaN; const n = Number(s); return n <= MAX_CASH ? n : NaN };
+const badAmt = v => String(v ?? '').trim() !== '' && isNaN(amt(v));
 const peso = n => '₱' + (Math.round(n*100)/100).toLocaleString('en-PH',{minimumFractionDigits:0,maximumFractionDigits:2});
 // "Free topping" prize (JB 11.29.2026): ANY one topping is free, not ₱15 off the cup. More than one topping on the cup = the higher-priced one is free.
 const freeTop = tops => (tops||[]).reduce((m,t)=>Math.max(m, topById[t] ? topById[t].p : 0), 0);
@@ -801,7 +805,7 @@ async function openShift(cash){
     return }
   S.shift = {id: MODE==='live' ? uid() : 'sh'+Date.now(), crewId:openState.crew, openedAt:Date.now(), startCash:cash}; S.lastFloat = cash; S.demo = false; save();
   enqueue({op:'shift', row:{id:S.shift.id, store_id:S.storeId, crew_id:S.shift.crewId, opened_at:iso(S.shift.openedAt), start_cash:cash, device_id:S.deviceId}});
-  closeScreen(); renderAll(); toast('Shift opened · ' + peso(cash) + ' starting cash');
+  closeScreen(); renderAll(); toast('Shift opened · ' + peso(cash) + ' starting cash (change fund)');
 }
 async function setupFromSession(){
   try{
@@ -934,7 +938,11 @@ function renderTop(){
   renderSync();
 }
 function renderChannels(){
-  $('chSeg').innerHTML = CHANNELS.map(c=>`<button data-act="ch" data-id="${c.id}" aria-pressed="${UI.ch===c.id}">${c.n}</button>`).join('');
+  // only the delivery apps this store is on (B-03); with walk-in only, the bar is hidden. An order already started keeps its source.
+  const chs = CHANNELS.filter(c => c.id==='walkin' || !STORE || !STORE.apps || STORE.apps.includes(c.id) || (UI.ch===c.id && UI.cart.length));
+  if(!chs.some(c => c.id===UI.ch)) UI.ch = 'walkin';
+  $('chSeg').hidden = chs.length < 2;
+  $('chSeg').innerHTML = chs.map(c=>`<button data-act="ch" data-id="${c.id}" aria-pressed="${UI.ch===c.id}">${c.n}</button>`).join('');
   $('cats').innerHTML = [{id:'all',name:'All drinks'}].concat(SERIES.filter(s=>MENU.some(d=>d.s===s.id))).map(s=>`<button data-act="cat" data-id="${esc(s.id)}" aria-pressed="${UI.cat===s.id}">${esc(s.name)}</button>`).join('');
 }
 function priceTable(d){ return chPrices(d, UI.ch) }
@@ -1168,7 +1176,7 @@ function renderPay(){
       <button class="charge" data-act="complete">GCash received · Complete</button>`;
   else body = `<div class="field"><label for="tendered">Cash received</label><input id="tendered" class="num" inputmode="decimal" autocomplete="off" value="${esc(p.tendered)}" placeholder="0"></div>
       <div class="pills">${quick.map((v,i)=>`<button class="pill num" data-act="tend" data-v="${v}">${i===0?'Exact ':''}${peso(v)}</button>`).join('')}</div>
-      <div class="callout ${tend>=t?'good':''} num" id="chg"><span>Change</span><span>${tend>=t?peso(change):'—'}</span></div>
+      <div class="callout ${tend>=t?'good':''} num" id="chg"><span>Change</span><span>${tend>=t?peso(change):badAmt(p.tendered)?'Check the amount':'—'}</span></div>
       <button class="charge" data-act="complete" id="cpl" ${tend>=t?'':'disabled'}>Complete sale</button>`;
   showOv(`<div class="sh-top"><div><h3>Total due</h3><div class="big num">${peso(t)}</div></div><button class="x" data-act="closeov" aria-label="Close">×</button></div>
     ${walk?`<div class="seg" role="group" aria-label="Payment"><button data-act="method" data-id="cash" aria-pressed="${p.method==='cash'}">Cash</button><button data-act="method" data-id="gcash" aria-pressed="${p.method==='gcash'}">GCash</button></div>`:''}
@@ -1200,7 +1208,7 @@ function checkPay(){
   askScratch();
 }
 function askFloat(cash, last){
-  showScreen(`<div class="panel"><div><h3 class="eyebrow">Open a shift</h3><h1>Starting cash ${peso(cash)}?</h1></div>
+  showScreen(`<div class="panel"><div><h3 class="eyebrow">Open a shift</h3><h1>Starting cash (change fund) ${peso(cash)}?</h1></div>
     <p>The last shift started with <b class="num">${peso(last)}</b>.</p>
     <div class="callout"><span>Is today’s count right?</span></div>
     <div class="row" style="gap:10px">${oxBtn(false, 'floatno', 'Count again', 'flex:1;margin:0')}${oxBtn(true, 'floatok', 'Yes, it’s right', 'flex:2;margin:0')}</div></div>`);
@@ -1280,7 +1288,7 @@ function renderOpen(){
   showScreen(`<div class="panel"><div><h3 class="eyebrow">Sago Loco · ${esc(STORE.name)}</h3><h1>Open a shift</h1></div>
     <div class="field"><h3>Who’s on the counter?</h3><div class="crew">${S.crew.map(x=>`<button data-act="ocrew" data-id="${x.id}" aria-pressed="${o.crew===x.id}">${esc(x.name)}</button>`).join('') || '<p class="hint">No crew yet. Ask HQ to add this store’s crew.</p>'}</div></div>
     ${o.crew && !ok ? pinHtml(o, 'opin') : ''}
-    ${ok?`<div class="field"><label for="startcash">Count the starting cash in the drawer</label><input id="startcash" class="num" inputmode="decimal" autocomplete="off" placeholder="e.g. 1000" value="${esc(o.cash)}"></div>
+    ${ok?`<div class="field"><label for="startcash">Starting cash (change fund)</label><p class="hint" style="margin:0 0 6px">The coins and small bills in the drawer for giving change, before any sale. Count it and type the total.</p><input id="startcash" class="num" inputmode="decimal" autocomplete="off" placeholder="e.g. 1000" value="${esc(o.cash)}"></div>
       <button class="charge" data-act="oopen" id="obtn" ${isNaN(amt(o.cash))?'disabled':''}>Open shift</button>`:''}
     <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px"><button class="btn" data-act="clock">Time in / out (no shift needed)</button>
     <button class="btn" data-act="day">Day total · Z reports</button></div>
@@ -1296,7 +1304,7 @@ function renderClose(counted){
   showScreen(`<div class="panel"><div class="row"><div><h3 class="eyebrow">Close shift</h3><h1>${again ? 'Count again' : 'Count the drawer'}</h1></div><button class="x" data-act="closescreen" aria-label="Back to register">×</button></div>
     ${again
       ? `<div class="callout"><span>The count doesn’t match the sales. Count all the cash once more, slowly. This count is final.</span></div>`
-      : `<p>Count <b>all</b> the cash in the drawer, starting cash included. Over / short shows on the Z report after you submit.</p>`}
+      : `<p>Count <b>all</b> the cash in the drawer, starting cash (change fund) included. Over / short shows on the Z report after you submit.</p>`}
     <div class="field"><label for="counted">${again ? 'Second count' : 'Cash in the drawer'}</label><input id="counted" class="num" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(counted)}"></div>
     <button class="charge" data-act="cclose" id="cbtn" ${has?'':'disabled'}>${again ? 'Submit final count &amp; print Z report' : 'Submit count'}</button>
     <p class="hint">${esc(crewName(sh.crewId))} · opened ${fmtTime(sh.openedAt)} · ${m.n} sales</p></div>`);
@@ -1339,7 +1347,7 @@ function renderZ(sh, again){
       <h1>${esc(crewName(sh.crewId))}’s shift</h1><p class="hint">${fmtTime(sh.openedAt)} – ${fmtTime(sh.closedAt)} · Internal record, not an official invoice${again?' · Reopened copy':''}</p></div>
     <div class="kpis num"><div class="kpi"><b>${peso(m.net)}</b><span>Net sales</span></div><div class="kpi"><b>${m.n}</b><span>Sales</span></div><div class="kpi"><b>${peso(m.n?m.net/m.n:0)}</b><span>Average sale</span></div></div>
     <div class="card num"><h3>Cash drawer</h3>
-      <div class="row"><span>Starting cash</span><span>${peso(sh.startCash)}</span></div><div class="row"><span>Cash sales</span><span>${peso(m.cashSales)}</span></div>
+      <div class="row"><span>Starting cash (change fund)</span><span>${peso(sh.startCash)}</span></div><div class="row"><span>Cash sales</span><span>${peso(m.cashSales)}</span></div>
       <div class="row"><span>Expected</span><b>${peso(m.expected)}</b></div><div class="row"><span>Counted</span><b>${peso(sh.counted)}</b></div>
       <div class="callout ${Math.abs(diff)<0.01?'good':'bad'}"><span>${Math.abs(diff)<0.01?'Balanced':diff>0?'Over':'Short'}</span><span>${peso(Math.abs(diff))}</span></div></div>
     <div class="card num"><h3>By payment</h3>${Object.entries(m.byPay).map(([k,v])=>`<div class="row"><span>${payN[k]||k}</span><span>${peso(v)}</span></div>`).join('')||'<span class="hint">None</span>'}
@@ -1607,7 +1615,7 @@ document.addEventListener('submit', async e=>{
 document.addEventListener('input', e=>{
   const t = e.target;
   if(t.id==='tendered'){ UI.pay.tendered = t.value; const tot = totals(UI.cart).net, v = amt(t.value)||0;
-    const chg = $('chg'); chg.className = 'callout num' + (v>=tot?' good':''); chg.lastElementChild.textContent = v>=tot ? peso(v-tot) : '—'; $('cpl').disabled = v<tot }
+    const chg = $('chg'); chg.className = 'callout num' + (v>=tot?' good':''); chg.lastElementChild.textContent = v>=tot ? peso(v-tot) : badAmt(t.value) ? 'Check the amount' : '—'; $('cpl').disabled = v<tot }
   if(t.id==='scname') UI.pick.sc.name = t.value;
   if(t.id==='scid') UI.pick.sc.id = t.value;
   if(t.id==='startcash'){ openState.cash = t.value; $('obtn').disabled = isNaN(amt(t.value)) }
