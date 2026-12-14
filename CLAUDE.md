@@ -44,9 +44,21 @@ Rules for any Claude (or person) changing this repo. Read before you edit. This 
 - **Version**: old → new `APP_VERSION`; `UPDATE_NOW` true/false.
 - **Crew-visible?** yes/no. If yes, the crew guide and quick card need an update (the owner's main session does that).
 - **Database change needed?** yes/no. If yes, don't merge: stop and say what's needed.
-- **Tests run**: at least syntax-check every inline `<script>` (`node` `vm.Script`), plus a demo-mode run of the changed flow (Demo saves nothing to the database).
+- **Tests run**: the automatic checks below, plus a demo-mode run of the changed flow (Demo saves nothing to the database).
 - **Undo**: the commit to restore (the `main` commit before yours).
 - **Roadmap ID** if known (e.g. C-35). Unknown is fine; the main session assigns one.
+
+## Automatic checks (GitHub Actions, every PR)
+
+`.github/workflows/pr-checks.yml` runs on every pull request to `main`, whoever wrote it. **Never merge a PR whose checks are red.** Run them yourself before pushing:
+- `python3 _tests/check_release.py` — version higher than `main` and live, `UPDATE_NOW` line present, change-log entry for app changes, `CNAME` untouched, no secret-looking text.
+- `node _tests/check_syntax.js` — every inline script parses.
+- `python _tests/test_update.py` — tablets wait for Close shift; `UPDATE_NOW` works; never during an order.
+- `python _tests/pos_ui_test.py` — crew tablet robot on 5 screen sizes (demo mode; every request off this machine is blocked).
+
+Needs `pip install playwright && python -m playwright install chromium`; set `POS_CHROME=` (empty) to use Playwright's Chromium instead of Google Chrome. The UI report is kept as the run's `pos-ui-report` artifact. `_tests/` starts with `_` so the website never serves it.
+
+Change a robot test only to follow a deliberate app change, and say so in the PR.
 
 ## Change log
 

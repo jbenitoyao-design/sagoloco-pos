@@ -1,0 +1,53 @@
+# POS pull-request checks (C-36 step 2, 12.14.2026). Runs on every PR to main, whoever wrote it
+# (laptop session, cloud session, GrokBot + Claude CLI). Demo mode + local server only: nothing reaches Supabase.
+name: POS checks
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pos-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Release rules (version, change log, CNAME, no secrets)
+        env:
+          BASE_REF: origin/${{ github.base_ref || 'main' }}
+        run: python3 _tests/check_release.py
+      - name: Syntax of every inline script
+        if: success() || failure()   # run every check even if an earlier one failed, so all problems show at once
+        run: node _tests/check_syntax.js
+      - uses: actions/setup-python@v5
+        if: success() || failure()
+        with:
+          python-version: '3.12'
+      - name: Install the test browser driver
+        if: success() || failure()
+        run: pip install -q playwright && python -m playwright install --with-deps chromium
+      - name: Update robot (tablets wait for Close shift)
+        if: success() || failure()   # run every check even if an earlier one failed, so all problems show at once
+        env:
+          POS_CHROME: ''
+        run: python _tests/test_update.py
+      - name: Crew tablet UI robot (all screen sizes)
+        if: success() || failure()   # run every check even if an earlier one failed, so all problems show at once
+        env:
+          POS_CHROME: ''
+          POS_REPORTS: ${{ runner.temp }}/reports
+          TZ: Asia/Manila
+        run: python _tests/pos_ui_test.py
+      - name: Keep the UI report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-ui-report
+          path: ${{ runner.temp }}/reports
+          retention-days: 14
