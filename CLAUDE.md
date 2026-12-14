@@ -50,7 +50,7 @@ Rules for any Claude (or person) changing this repo. Read before you edit. This 
 
 ## Automatic checks (GitHub Actions, every PR)
 
-`.github/workflows/pr-checks.yml` runs on every pull request to `main`, whoever wrote it. **Never merge a PR whose checks are red.** Run them yourself before pushing:
+`.github/workflows/pr-checks.yml` runs on every pull request to `main`, whoever wrote it. **`main` is protected: GitHub refuses to merge until the `checks` job is green**. Every change goes through a PR. The owner's admin login can technically skip the gate (a direct push to `main`, or `gh pr merge --admin`): never do either, except an emergency undo the owner has approved in words. Run them yourself before pushing:
 - `python3 _tests/check_release.py` — version higher than `main` and live, `UPDATE_NOW` line present, change-log entry for app changes, `CNAME` untouched, no secret-looking text.
 - `node _tests/check_syntax.js` — every inline script parses.
 - `python _tests/test_update.py` — tablets wait for Close shift; `UPDATE_NOW` works; never during an order.
