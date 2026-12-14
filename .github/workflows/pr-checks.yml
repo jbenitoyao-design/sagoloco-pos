@@ -23,17 +23,22 @@ jobs:
           BASE_REF: origin/${{ github.base_ref || 'main' }}
         run: python3 _tests/check_release.py
       - name: Syntax of every inline script
+        if: success() || failure()   # run every check even if an earlier one failed, so all problems show at once
         run: node _tests/check_syntax.js
       - uses: actions/setup-python@v5
+        if: success() || failure()
         with:
           python-version: '3.12'
       - name: Install the test browser driver
+        if: success() || failure()
         run: pip install -q playwright && python -m playwright install --with-deps chromium
       - name: Update robot (tablets wait for Close shift)
+        if: success() || failure()   # run every check even if an earlier one failed, so all problems show at once
         env:
           POS_CHROME: ''
         run: python _tests/test_update.py
       - name: Crew tablet UI robot (all screen sizes)
+        if: success() || failure()   # run every check even if an earlier one failed, so all problems show at once
         env:
           POS_CHROME: ''
           POS_REPORTS: ${{ runner.temp }}/reports
