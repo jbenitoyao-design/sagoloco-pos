@@ -1,5 +1,14 @@
 # Change log 12.28.2026
 
+## HQ / Partner Portal polish and SOS name (roadmap B-40)
+- **File:** `hq/index.html` only. Crew tablet not changed (no new APP_VERSION).
+- Three stacked style layers rebuilt as one stylesheet: 6 text sizes, 3 corners, one icon set. Style rule: edit the rule, never add a layer below.
+- Browser pop-ups replaced by in-page messages; an order payment that differs from the total needs a second tap.
+- Shorter helper text, clearer reds in dark mode, breakdown table fits phones.
+- Sign-in shows "Sago Loco SOS / Store Operating System"; page title and link preview too.
+- **Database:** no change.
+- **Checked:** private copy with test data: 194 screens (3 roles, phone + laptop, light + dark), random-tap runs for 3 roles, supply-order journey 41/41.
+
 ## HQ page: supply prices per store + menu on tablets
 
 **Why:** older franchisees pay a different supply price list; the order form had only one. On an upright tablet the Partner Portal's top menu was cut off (Supplies half hidden, Crew not visible).
