@@ -1,5 +1,12 @@
 # Change log 12.28.2026
 
+## Cleaner register look (roadmap C-38), 2026-12-28.2
+- **File:** `index.html`, styles and version number only. No logic, text or button order changed.
+- One orange main button; navy = chosen; categories are text tabs; flat order list; header badges are plain text; corners 8/12 px.
+- **Database:** no change.
+- **Checked:** crew robot 20/20 on 5 screen sizes, 162 screens looked at, 1,500 random taps with 0 problems (private copy, test data).
+- **Undo:** `index.html` from 04133bb with a higher APP_VERSION.
+
 ## Crew tablet polish and SOS name (roadmap C-37), version 2026-12-28.1
 - **File:** `index.html` only. `UPDATE_NOW` stays false: tablets switch when no shift is open.
 - Two stacked style layers rebuilt as one stylesheet: 7 text sizes (was 17), 3 corners (was 10), colors listed once per theme. Style rule: edit the rule, never add a layer below.
