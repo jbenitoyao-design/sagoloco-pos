@@ -235,7 +235,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-28.2';
+const APP_VERSION = '2026-12-28.3';
 // urgent fix only: true = tablets switch at the next idle moment even mid-shift. Normal releases keep false (they wait for Close shift). Reset to false on the next release.
 const UPDATE_NOW = false;
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
@@ -864,7 +864,7 @@ function renderGrid(){
   const list = MENU.filter(d => (UI.cat==='all'||d.s===UI.cat) && priceTable(d));
   $('grid').innerHTML = list.map(d=>{
     const s = SERIES.find(x=>x.id===d.s) || {c:'--s-classic'}, pt = priceTable(d);
-    const pr = Object.keys(pt).map(k=>`<i>${k} <span>${pt[k]}</span></i>`).join(' · ');
+    const pr = Object.keys(SIZE_NAME).filter(k=>pt[k]!=null).map(k=>`<i>${k} <span>${pt[k]}</span></i>`).join(' · ');
     return `<button class="tile" data-act="pick" data-id="${esc(d.id)}" style="--sc:var(${s.c})"><span class="tn">${lineChip(d)}<b>${esc(d.n)}</b></span><span class="pr num">${pr}</span></button>`;
   }).join('') || '<p class="empty">No drinks in this series for this order source.</p>';
 }
@@ -947,7 +947,7 @@ function renderPick(){
   const ft = pr && pr.freetop, topSum = p.tops.reduce((a,t)=>a+topById[t].p,0) - (ft ? freeTop(p.tops) : 0);
   const series = (SERIES.find(s=>s.id===d.s) || {name:''}).name;
   showOv(`<div class="sh-top"><div><h3>${lineChip(d)} ${esc(series)}</h3><h2>${esc(d.n)}</h2></div><button class="x" data-act="closeov" aria-label="Close">${I_X}</button></div>
-    <div class="field"><h3>${p.edit!=null?'Changing this drink · fix add-ons or promo, then tap a size to save':up?'Free upsize · Grande at the Tall price':'Tap a size to add · add-ons first if needed'}</h3>${up&&!pt.G?'<p class="hint">This drink has no Tall and Grande, so the upsize promo can’t be used on it.</p>':''}${pr&&pr.size?`<p class="hint">${esc(pr.n)}: ${SIZE_NAME[pr.size]} only.</p>`:''}${ft?`<p class="hint"><b>${esc(pr.n)}:</b> ${p.tops.length?'one topping is free'+(p.tops.length>1?' (the higher-priced one)':'')+'. The drink is full price.':'tap the topping the customer picked below. It will be free; the drink is full price.'}</p>`:''}<div class="sizes">${Object.keys(pt).map(k=>`<button class="size${k==='G'?' grande':''}${p.edit!=null&&p.size===k?' now':''}" data-act="add" data-size="${k}"${p.edit!=null&&p.size===k?' aria-current="true"':''}><b>${SIZE_NAME[k]}${p.edit!=null&&p.size===k?' · now':''}</b><span class="num">${pr&&pr.free ? (topSum ? 'Free + ' + peso(topSum) : 'FREE') : peso(pt[k]+topSum)}</span>${!up&&k==='G'&&pt.T&&pt.G>pt.T?`<small class="num">Only +${peso(pt.G-pt.T)} more</small>`:''}</button>`).join('')}</div></div>
+    <div class="field"><h3>${p.edit!=null?'Changing this drink · fix add-ons or promo, then tap a size to save':up?'Free upsize · Grande at the Tall price':'Tap a size to add · add-ons first if needed'}</h3>${up&&!pt.G?'<p class="hint">This drink has no Tall and Grande, so the upsize promo can’t be used on it.</p>':''}${pr&&pr.size?`<p class="hint">${esc(pr.n)}: ${SIZE_NAME[pr.size]} only.</p>`:''}${ft?`<p class="hint"><b>${esc(pr.n)}:</b> ${p.tops.length?'one topping is free'+(p.tops.length>1?' (the higher-priced one)':'')+'. The drink is full price.':'tap the topping the customer picked below. It will be free; the drink is full price.'}</p>`:''}<div class="sizes">${Object.keys(SIZE_NAME).filter(k=>pt[k]!=null).map(k=>`<button class="size${k==='G'?' grande':''}${p.edit!=null&&p.size===k?' now':''}" data-act="add" data-size="${k}"${p.edit!=null&&p.size===k?' aria-current="true"':''}><b>${SIZE_NAME[k]}${p.edit!=null&&p.size===k?' · now':''}</b><span class="num">${pr&&pr.free ? (topSum ? 'Free + ' + peso(topSum) : 'FREE') : peso(pt[k]+topSum)}</span>${!up&&k==='G'&&pt.T&&pt.G>pt.T?`<small class="num">Only +${peso(pt.G-pt.T)} more</small>`:''}</button>`).join('')}</div></div>
     <div class="field"><h3>Add-ons</h3><div class="pills">${TOPPINGS.map(t=>`<button class="pill" data-act="ptop" data-id="${esc(t.id)}" aria-pressed="${p.tops.includes(t.id)}">${esc(t.n)} +${t.p}</button>`).join('')}</div></div>
     ${p.edit==null?'':`<div class="field"><h3>Promo or discount</h3><div class="pills">${promos.map(x=>`<button class="pill" data-act="ppromo" data-id="${esc(x.id)}" aria-pressed="${p.promo===x.id}">${esc(x.n)}</button>`).join('')}</div></div>`}
     ${p.promo==='scpwd'?`<div class="card"><h3>Required for the senior / PWD sales record</h3>

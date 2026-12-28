@@ -1,5 +1,12 @@
 # Change log 12.28.2026
 
+## Sizes in Regular, Tall, Grande order (roadmap C-39), 2026-12-28.3
+- **File:** `index.html`, two lines. The database returns sizes as G, R, T; drink tiles and size buttons now always list R, T, G. Demo mode hid this.
+- **Crew see:** the size buttons move (Grande is now last). Prices unchanged.
+- **Database:** no change.
+- **Checked:** every drink on Walk-in, Grab and Foodpanda with the database menu; crew robot 20/20 on 5 screen sizes; 400 random taps, 0 problems.
+- **Undo:** `index.html` from 214023a with a higher APP_VERSION.
+
 ## Cleaner register look (roadmap C-38), 2026-12-28.2
 - **File:** `index.html`, styles and version number only. No logic, text or button order changed.
 - One orange main button; navy = chosen; categories are text tabs; flat order list; header badges are plain text; corners 8/12 px.
