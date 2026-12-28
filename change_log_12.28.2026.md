@@ -1,0 +1,19 @@
+# Change log 12.28.2026
+
+## HQ page: supply prices per store + menu on tablets
+
+**Why:** older franchisees pay a different supply price list; the order form had only one. On an upright tablet the Partner Portal's top menu was cut off (Supplies half hidden, Crew not visible).
+
+**Change (`hq/index.html` only, no tablet version change):**
+- Each store is on the New or Legacy supply list (Stores & people → Edit details). The order form shows that store's prices; the database applies the same rule when the order is placed.
+- Supplies → Price list has two price columns. A blank legacy price shows "price to follow", never the other list's price.
+- Screens up to 1180 px wide use the bottom menu (was 760 px), so every tab is reachable on tablets.
+
+**Database:** yes, v32, released first from the private repo.
+
+**Checked:** supply ordering journey 40/40; price lists per role 16/16; every tab reachable at 10 screen sizes for franchisee and HQ.
+
+**Undo:** restore the `main` commit before this one.
+
+## Franchisee guide v1.2 (`hq/franchisee-guide.pdf`)
+Nightly report email at 11 PM, tablet layout, the time-out question. Supplies photo uses sample prices only.
