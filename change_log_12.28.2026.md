@@ -1,5 +1,8 @@
 # Change log 12.28.2026
 
+## Franchisee guide v1.3 (`hq/franchisee-guide.pdf`)
+New photos matching the polished portal, the SOS name, and the swipe hint on tables. Sample names and prices only. No app or database change.
+
 ## HQ / Partner Portal polish and SOS name (roadmap B-40)
 - **File:** `hq/index.html` only. Crew tablet not changed (no new APP_VERSION).
 - Three stacked style layers rebuilt as one stylesheet: 6 text sizes, 3 corners, one icon set. Style rule: edit the rule, never add a layer below.
