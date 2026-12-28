@@ -52,3 +52,9 @@ New photos matching the polished portal, the SOS name, and the swipe hint on tab
 
 ## Franchisee guide v1.2 (`hq/franchisee-guide.pdf`)
 Nightly report email at 11 PM, tablet layout, the time-out question. Supplies photo uses sample prices only.
+
+## HQ and Partner Portal match the register look (B-41)
+- `hq/index.html`: orange main button, white outlined buttons, squarer corners, grey period switch with a white chosen button, thin outlines. Styles only; no behaviour change.
+- 16 one-off spacings moved into the style sheet.
+- Tested on a private copy: 194 screens, supply-order journey 41/41, 750 random taps across 3 roles, 0 problems.
+- Undo: restore `hq/index.html` from 0c0e999.
