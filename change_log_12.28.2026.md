@@ -58,3 +58,6 @@ Nightly report email at 11 PM, tablet layout, the time-out question. Supplies ph
 - 16 one-off spacings moved into the style sheet.
 - Tested on a private copy: 194 screens, supply-order journey 41/41, 750 random taps across 3 roles, 0 problems.
 - Undo: restore `hq/index.html` from 0c0e999.
+
+## Franchisee guide v1.4 (`hq/franchisee-guide.pdf`)
+Photos in the new look, tablet photos retaken, setup links expire after 1 hour, SOS name. Sample data only.
