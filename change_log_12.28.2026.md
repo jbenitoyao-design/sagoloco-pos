@@ -14,3 +14,6 @@
 **Checked:** supply ordering journey 40/40; price lists per role 16/16; every tab reachable at 10 screen sizes for franchisee and HQ.
 
 **Undo:** restore the `main` commit before this one.
+
+## Franchisee guide v1.2 (`hq/franchisee-guide.pdf`)
+Nightly report email at 11 PM, tablet layout, the time-out question. Supplies photo uses sample prices only.
