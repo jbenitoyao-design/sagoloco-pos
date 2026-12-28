@@ -1,5 +1,14 @@
 # Change log 12.28.2026
 
+## Crew tablet polish and SOS name (roadmap C-37), version 2026-12-28.1
+- **File:** `index.html` only. `UPDATE_NOW` stays false: tablets switch when no shift is open.
+- Two stacked style layers rebuilt as one stylesheet: 7 text sizes (was 17), 3 corners (was 10), colors listed once per theme. Style rule: edit the rule, never add a layer below.
+- Logo and "SOS · Store Operating System" in the top bar and on tablet set-up. The logo is inside the file, so it shows offline.
+- Clearer green / red labels, drawn icons for close, change, back and delete, prices no longer split from their size letter, sales list says Cash / GCash / Grab / Foodpanda.
+- **Not changed:** button order, selling, discounts, cash, voids, shifts, sync, home-screen icon and name.
+- **Database:** no change.
+- **Undo:** put back `index.html` from `f86fd27` with a higher APP_VERSION.
+
 ## Franchisee guide v1.3 (`hq/franchisee-guide.pdf`)
 New photos matching the polished portal, the SOS name, and the swipe hint on tables. Sample names and prices only. No app or database change.
 
