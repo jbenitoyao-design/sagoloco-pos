@@ -274,7 +274,7 @@ const fmtH = h => (h%12||12) + (h<12?'am':'pm');
 const LINE_COLOR = {M:'#E99A06', U:'#7B4BB5', C:'#23968A', O:'#8A5A3C', K:'#D3392F', B:'#5A6B7B'};
 const lineChip = code => code ? `<span class="lc" style="--lcc:${LINE_COLOR[String(code).charAt(0)]||'#8A8FA3'}">${esc(code)}</span>` : '';
 const storeLine = s => s && s.store_no ? `${s.code}-${String(s.store_no).padStart(2,'0')}` : (s ? s.code : '');
-const V = {tab:'sales', stores:[], menu:{}, mcode:{}, crew:{}, toppings:{}, promos:{}, store:'all', period:'day', date:phDate(), from:phDate(), to:phDate(),
+const V = {tab:'sales', stores:[], menu:{}, mcode:{}, mcups:{}, crew:{}, toppings:{}, promos:{}, store:'all', period:'day', date:phDate(), from:phDate(), to:phDate(),
   data:null, prev:null, sel:{}, txLimit:50, bd:null, role:null, updated:null, loading:false};
 let timer;
 
@@ -318,7 +318,7 @@ async function start(){
   V.role = prof.data.role;
   (crew.data||[]).forEach(c => V.crew[c.id] = c.name); (tops.data||[]).forEach(t => V.toppings[t.id] = t.name); (promos.data||[]).forEach(p => V.promos[p.id] = p.name);
   if(st.error || menu.error){ $('app').innerHTML = '<div class="signin"><div id="body"></div></div>'; failBox($('body'), 'your stores', () => { $('body').innerHTML = '<p class="empty">Loading…</p>'; start() }, st.error || menu.error); return }
-  V.stores = st.data; menu.data.forEach(m => { V.menu[m.id] = m.name; V.mcode[m.id] = m.code || '' });
+  V.stores = st.data; menu.data.forEach(m => { V.menu[m.id] = m.name; V.mcode[m.id] = m.code || ''; V.mcups[m.id] = m.cups || 1 });
   renderShell();
   clearInterval(timer); timer = setInterval(()=>{ if(!document.hidden) freshen() }, 60000);
   if(V.role!=='admin') cleanOldSelfies();
@@ -521,6 +521,8 @@ function upsCard(u){
     <div class="meter" role="img" aria-label="${pct(u.yes,u.n)}% said yes"><i style="width:${pct(u.yes,u.n)}%"></i></div>
     ${rows}<p class="gap-s muted">Crew need ${UPS_MIN} answers to be rated. “Already Grande” counts as a yes.</p>`;
 }
+// cups served by a line (12.31.2026): a Buy 1 Take 1 button is 2 cups (menu_items.cups, v34; missing = 1)
+const cupsOf = l => l.qty * (V.mcups[l.menu_item_id] || 1);
 function crunch(sales){
   const ok = sales.filter(s => !s.voided_at), voided = sales.filter(s => s.voided_at);
   const net = ok.reduce((a,s)=>a+Number(s.total),0), disc = ok.reduce((a,s)=>a+Number(s.discount||0),0);
@@ -538,10 +540,10 @@ function crunch(sales){
     const mm = months[d.slice(0,7)] = months[d.slice(0,7)] || {v:0,n:0}; mm.v += t; mm.n++;
     const st = stores[s.store_id] = stores[s.store_id] || {net:0,n:0}; st.net += t; st.n++;
     (s.sale_lines||[]).forEach(l => {
-      cups += l.qty; if(l.size==='G') grande += l.qty;
+      const c = cupsOf(l); cups += c; if(l.size==='G') grande += c;
       const tn = (l.toppings||[]).length; tops += tn*l.qty; if(tn) withTop += l.qty;
       const it = items[l.menu_item_id] = items[l.menu_item_id] || {q:0, net:0, R:0, T:0, G:0};
-      it.q += l.qty; it.net += Number(l.net); it[l.size] += l.qty;
+      it.q += c; it.net += Number(l.net); it[l.size] += c;
     });
   });
   return {n:ok.length, voids:voided.length, voidAmt:voided.reduce((a,s)=>a+Number(s.total),0), net, disc, avg: ok.length ? net/ok.length : 0,
@@ -748,7 +750,7 @@ function breakdown(R, kind){
     const x = rows[k];
     if(s.voided_at){ x.voids++; return }
     const t = Number(s.total); x.n++; x.net += t; x.disc += Number(s.discount||0); x.pay[s.pay] = (x.pay[s.pay]||0) + t;
-    (s.sale_lines||[]).forEach(l => x.cups += l.qty);
+    (s.sale_lines||[]).forEach(l => x.cups += cupsOf(l));
   });
   if(kind==='hour') keys.sort((a,b)=>a-b);
   const label = k => kind==='day' ? fmtD(k,{weekday:'short', month:'short', day:'numeric'}) : kind==='month' ? MONTHS[+k.slice(5)-1]+' '+k.slice(0,4) : `${fmtH(k)}–${fmtH((k+1)%24)}`;
@@ -1177,16 +1179,16 @@ function saleRows(){
   sales.forEach(s => {
     const d = dateOf(s.created_at), t = timePH(s.created_at), status = s.voided_at ? 'Voided' : 'Counted', ls = s.sale_lines || [];
     tx.push({'Date':d, 'Time':t, 'Store':storeName(s.store_id), 'Sale #':s.sale_no, 'Crew':V.crew[s.crew_id]||'', 'Type':CH[s.channel]||s.channel, 'Paid by':PAY[s.pay]||s.pay,
-      'Items':ls.map(lineText).join('; '), 'Cups':ls.reduce((a,l)=>a+l.qty,0), 'Gross':Number(s.gross), 'Discount':Number(s.discount||0), 'Total':Number(s.total),
+      'Items':ls.map(lineText).join('; '), 'Cups':ls.reduce((a,l)=>a+cupsOf(l),0), 'Gross':Number(s.gross), 'Discount':Number(s.discount||0), 'Total':Number(s.total),
       'Cash given':s.tendered!=null?Number(s.tendered):'', 'Change':s.change_due!=null?Number(s.change_due):'', 'Scratch cards due':s.scratch_due??'', 'Scratch cards given':s.scratch_given??'', 'Upsell asked':s.upsell_offer||'', 'Customer said':s.upsell_result||'', 'Status':status, 'Void reason':s.void_reason||'',
       'Voided at':s.voided_at ? dateOf(s.voided_at)+' '+timePH(s.voided_at) : ''});
     ls.forEach(l => lines.push({'Date':d, 'Time':t, 'Store':storeName(s.store_id), 'Sale #':s.sale_no, 'Drink':V.menu[l.menu_item_id]||l.menu_item_id, 'Size':SIZE[l.size]||l.size,
       'Qty':l.qty, 'Drink price':Number(l.base_price), 'Toppings':(l.toppings||[]).map(toppingName).join(', '), 'Toppings price':Number(l.toppings_price||0),
-      'Promo':l.promo_id ? (V.promos[l.promo_id]||l.promo_id) : '', 'Discount':Number(l.discount||0), 'Net':Number(l.net), 'Senior/PWD':l.sc_type||'', 'Sale status':status}));
+      'Promo':l.promo_id ? (V.promos[l.promo_id]||l.promo_id) : '', 'Discount':Number(l.discount||0), 'Net':Number(l.net), 'Senior/PWD':l.sc_type||'', 'Sale status':status, 'Cups':cupsOf(l)}));
     const k = d + '|' + s.store_id, x = sum[k] = sum[k] || {'Date':d, 'Store':storeName(s.store_id), 'Transactions':0, 'Cups':0, 'Gross':0, 'Discounts':0, 'Net sales':0,
       'Cash':0, 'GCash':0, 'Grab':0, 'Foodpanda':0, 'Voids':0, 'Voided amount':0};
     if(s.voided_at){ x['Voids']++; x['Voided amount'] += Number(s.total) }
-    else { x['Transactions']++; x['Cups'] += ls.reduce((a,l)=>a+l.qty,0); x['Gross'] += Number(s.gross); x['Discounts'] += Number(s.discount||0); x['Net sales'] += Number(s.total); x[PAY[s.pay]] = (x[PAY[s.pay]]||0) + Number(s.total) }
+    else { x['Transactions']++; x['Cups'] += ls.reduce((a,l)=>a+cupsOf(l),0); x['Gross'] += Number(s.gross); x['Discounts'] += Number(s.discount||0); x['Net sales'] += Number(s.total); x[PAY[s.pay]] = (x[PAY[s.pay]]||0) + Number(s.total) }
   });
   const summary = Object.values(sum).sort((a,b)=>a.Date.localeCompare(b.Date) || a.Store.localeCompare(b.Store));
   summary.forEach(r => ['Gross','Discounts','Net sales','Cash','GCash','Grab','Foodpanda','Voided amount'].forEach(k => r[k] = Math.round(r[k]*100)/100));
@@ -1216,7 +1218,7 @@ function openDownload(){
     const wb = XLSX.utils.book_new(), add = (r, name, widths) => { const ws = XLSX.utils.json_to_sheet(r.length ? r : [{}]); ws['!cols'] = widths.map(w=>({wch:w})); XLSX.utils.book_append_sheet(wb, ws, name) };
     add(rows.summary, 'Daily summary', [11,22,13,7,10,10,11,10,10,10,10,7,13]);
     add(rows.tx, 'Transactions', [11,9,22,7,12,10,10,60,6,9,9,9,10,9,9,8,8,18,18]);
-    add(rows.lines, 'Items', [11,9,22,7,26,8,5,11,26,13,18,9,9,10,11]);
+    add(rows.lines, 'Items', [11,9,22,7,26,8,5,11,26,13,18,9,9,10,11,6]);
     XLSX.writeFile(wb, base + '.xlsx'); closeEditor();
   });
   const csv = (id, r, suffix) => $(id).onclick = () => { saveBlob(new Blob([toCSV(r)], {type:'text/csv;charset=utf-8'}), base + '_' + suffix + '.csv') };
@@ -1243,7 +1245,7 @@ async function showMenu(){
   ]);
   if(d.error || t.error || p.error){ $('view').innerHTML = `<div class="callout">Couldn’t load the menu. Check the internet and try again.</div>`; return }
   M.drinks = d.data; M.toppings = t.data; M.promos = p.data;
-  M.drinks.forEach(m => { V.menu[m.id] = m.name; V.mcode[m.id] = m.code || '' });
+  M.drinks.forEach(m => { V.menu[m.id] = m.name; V.mcode[m.id] = m.code || ''; V.mcups[m.id] = m.cups || 1 });
   await loadPriceLists();
   renderMenu();
 }
