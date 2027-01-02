@@ -235,7 +235,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
 const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
 // bump on every deploy: HQ shows which version each store tablet runs (v14 check-in)
-const APP_VERSION = '2026-12-28.3';
+const APP_VERSION = '2027-01-02.1';
 // urgent fix only: true = tablets switch at the next idle moment even mid-shift. Normal releases keep false (they wait for Close shift). Reset to false on the next release.
 const UPDATE_NOW = false;
 // look-only preview opened from HQ (pos.sagoloco.com/?preview): real menu, no database, nothing saved on this device
@@ -337,9 +337,12 @@ indexCatalog();
 const KEY_DEMO = 'slpos.karuhatan.v1', KEY_LIVE = 'slpos.live.v1', KEY_MODE = 'slpos.mode';
 let MODE = 'demo';
 function loadKey(k){ try{ const t = localStorage.getItem(k); return t ? JSON.parse(t) : null }catch(e){ return null } }
-function save(){ if(MODE==='preview') return; try{ localStorage.setItem(MODE==='live' ? KEY_LIVE : KEY_DEMO, JSON.stringify(S)) }catch(e){} }
+let SAVE_ERR = null;
+function save(){ if(MODE==='preview') return true; try{ localStorage.setItem(MODE==='live' ? KEY_LIVE : KEY_DEMO, JSON.stringify(S)); SAVE_ERR = null; return true }catch(e){ SAVE_ERR = {at:Date.now(), msg:'Tablet storage is full. Couldn’t save.'}; return false } }
 function setMode(m){ MODE = m; if(PREVIEW) return; try{ localStorage.setItem(KEY_MODE, m) }catch(_){} }
-function todayAt(h,m){ const d = new Date(); d.setHours(h,m,0,0); return d.getTime() }
+// Asia/Manila calendar date (UTC+8, no DST) — matches HQ day bucketing regardless of tablet timezone
+const phDate = (t=Date.now()) => new Date(t + 8*36e5).toISOString().slice(0,10);
+function todayAt(h,m){ return Date.parse(phDate() + 'T' + String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0') + ':00+08:00') }
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c==='x' ? r : (r&3|8)).toString(16) }));
 const iso = t => new Date(t).toISOString();
 const r2 = n => Math.round(n*100)/100;
@@ -472,8 +475,20 @@ async function pushOp(op){
     if(!r.error) r = await sb.from('sale_lines').upsert(op.lines, {onConflict:'id', ignoreDuplicates:true});
   }
   // only void a sale that isn't voided yet: if the office already voided it, the sale is already void and there is nothing to send
-  else if(op.op==='void') r = await sb.from('sales').update({voided_at:op.voided_at, void_reason:op.void_reason, voided_by:op.voided_by}).eq('id', op.id).is('voided_at', null);
-  else if(op.op==='close') r = await sb.from('shifts').update({closed_at:op.closed_at, counted_cash:op.counted_cash}).eq('id', op.id);
+  else if(op.op==='void'){
+    r = await sb.from('sales').update({voided_at:op.voided_at, void_reason:op.void_reason, voided_by:op.voided_by}).eq('id', op.id).is('voided_at', null).select('id');
+    if(!r.error && (!r.data || !r.data.length)){
+      try{
+        const chk = await sb.from('sales').select('id,voided_at').eq('id', op.id).maybeSingle();
+        if(!chk.error && chk.data && chk.data.voided_at) return null;
+      }catch(_){}
+      return {code:'P0002', message:'Void did not update any sale on HQ (0 rows matched)'};
+    }
+  }
+  else if(op.op==='close'){
+    r = await sb.from('shifts').update({closed_at:op.closed_at, counted_cash:op.counted_cash}).eq('id', op.id).select('id');
+    if(!r.error && (!r.data || !r.data.length)) return {code:'P0002', message:'Shift close did not update any shift on HQ (0 rows matched)'};
+  }
   else if(op.op==='time'){
     const perr = await pushSelfie(op); if(perr) return perr;
     r = await sb.from('time_logs').upsert(op.row, {onConflict:'id', ignoreDuplicates:true});
@@ -484,7 +499,7 @@ async function pushOp(op){
 // The photo rides in the outbox only until it is uploaded, then leaves the tablet's queue.
 async function pushSelfie(op){
   if(!op.photo || op.row.photo_path) return null;
-  const path = op.path || (op.row.store_id + '/' + new Date(op.row.at).toLocaleDateString('en-CA') + '/' + op.row.id + '.jpg');
+  const path = op.path || (op.row.store_id + '/' + phDate(Date.parse(op.row.at)) + '/' + op.row.id + '.jpg');
   const blob = await (await fetch(op.photo)).blob();
   const up = await sb.storage.from('selfies').upload(path, blob, {contentType:'image/jpeg', upsert:false});
   const st = up.error ? +(up.error.status || up.error.statusCode || 0) : 0;
@@ -503,10 +518,10 @@ async function pushSelfie(op){
 // The database only allows deleting photos past 90 days, so nothing newer can be removed by mistake.
 async function cleanOldSelfies(){
   if(MODE!=='live' || !sb || !navigator.onLine || !S.storeId) return;
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = phDate();
   if(S.lastSelfieClean === today) return;
   try{
-    const cut = new Date(Date.now() - 91*864e5).toLocaleDateString('en-CA');
+    const cut = phDate(Date.now() - 91*864e5);
     const dirs = await sb.storage.from('selfies').list(S.storeId, {limit:1000});
     if(dirs.error) return;
     for(const d of dirs.data.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.name) && x.name < cut)){
@@ -542,6 +557,7 @@ function renderSync(){
   const el = $('syncChip'), bar = $('andon'); if(!el) return;
   const show = (state, txt) => { el.className = 'chip' + (state==='bad' ? ' bad' : ''); el.innerHTML = `<i class="dot${state==='bad'?' bad':state==='wait'||state==='idle'?' off':''}"></i>${txt}`; if(bar){ bar.className = 'andon' + (state==='ok' ? '' : ' ' + state); bar.title = txt } sndForBar(state) };
   if(MODE==='preview') return show('idle', 'Preview · nothing is saved');
+  if(SAVE_ERR) return show('bad', 'Storage full · tell HQ');
   if(MODE!=='live') return show('idle', 'Demo · this device only');
   const n = S.outbox.length, f = (S.failed||[]).length, on = navigator.onLine;
   if(n && !S.waitSince) S.waitSince = Date.now();   // queue saved by an older app version
@@ -672,17 +688,25 @@ function renderStale(){
 let JS_ERR = null;
 addEventListener('error', e => { JS_ERR = {at:Date.now(), msg:String(e.message||e.error||'error') + (e.lineno ? ' (line ' + e.lineno + ')' : '')} });
 addEventListener('unhandledrejection', e => { JS_ERR = {at:Date.now(), msg:'Unhandled: ' + String(e.reason && (e.reason.message || e.reason) || 'promise')} });
+let CHECKIN_ERR = null;
 function lastError(){
   const f = (S.failed||[]).slice(-1)[0], parts = [];
+  if(SAVE_ERR) parts.push('Storage ' + fmtTime(SAVE_ERR.at) + ': ' + SAVE_ERR.msg);
   if(JS_ERR) parts.push('App error ' + fmtTime(JS_ERR.at) + ': ' + JS_ERR.msg);
+  if(CHECKIN_ERR) parts.push('Check-in ' + fmtTime(CHECKIN_ERR.at) + ': ' + CHECKIN_ERR.msg);
   if(f) parts.push('Not synced (' + f.op + '): ' + f.error);
   if(S.outbox.length && S.waitSince && Date.now() - S.waitSince >= STUCK_MS) parts.push(S.outbox.length + ' waiting, nothing sent for ' + Math.floor((Date.now() - S.waitSince)/60000) + ' min');
   return parts.length ? parts.join(' | ').slice(0, 500) : null;
 }
 // check-in: tells HQ this tablet's app version and sync backlog; the database stamps the time. Never blocks anything.
 async function checkIn(){
-  if(MODE!=='live' || !sb || !navigator.onLine || !S.storeId || !S.deviceId) return;
-  try{ await sb.from('devices').upsert({device_id:S.deviceId, store_id:S.storeId, app_version:APP_VERSION, outbox_n:S.outbox.length, failed_n:(S.failed||[]).length, last_error:lastError()}, {onConflict:'device_id'}) }catch(_){}
+  if(MODE!=='live' || !sb || !navigator.onLine || !S.storeId) return;
+  if(!S.deviceId){ S.deviceId = uid(); save() }
+  try{
+    const r = await sb.from('devices').upsert({device_id:S.deviceId, store_id:S.storeId, app_version:APP_VERSION, outbox_n:S.outbox.length, failed_n:(S.failed||[]).length, last_error:lastError()}, {onConflict:'device_id'});
+    if(r && r.error) CHECKIN_ERR = {at:Date.now(), msg:String(r.error.message || r.error.code || 'Check-in failed')};
+    else CHECKIN_ERR = null;
+  }catch(e){ CHECKIN_ERR = {at:Date.now(), msg:String((e && e.message) || 'Check-in failed')} }
 }
 // a sale voided from the office (HQ or franchisee) shows as voided here too, so the Z report and cash count match the database
 async function pullOfficeVoids(){
@@ -731,10 +755,11 @@ async function setupFromSession(){
     const prev = loadKey(KEY_LIVE);
     S = prev && prev.storeId===st.data.id ? prev
       : {live:true, storeId:st.data.id, deviceId:uid(), crew:[], shift:null, sales:[], shifts:[], time:[], nextNo:1, outbox:[], failed:[], pinCache:{}};
+    if(!S.deviceId) S.deviceId = uid();
     setMode('live');
     if(!(await refreshCatalog())){ renderSetup('Couldn’t load the menu. Check the internet and try again.'); return }
     await adoptOpenShift();
-    closeScreen(); renderAll(); sync(); maybeAskStale(true);
+    closeScreen(); renderAll(); sync(); checkIn(); maybeAskStale(true);
   }catch(_){ renderSetup('Couldn’t reach the server. Check the internet and try again.') }
 }
 function renderSetup(msg){
@@ -755,13 +780,24 @@ function startDemo(){
   S = loadKey(KEY_DEMO) || seed(); S.time = S.time || [];
   closeScreen(); renderAll(); maybeAskStale(true);
 }
-// keep the tablet light: synced records older than 2 days leave the device (the database keeps them)
+// keep the tablet light: synced records older than 2 days leave the device (the database keeps them).
+// Never drop anything still waiting in outbox or Sync problems (failed).
 function prune(){
   if(MODE!=='live') return;
   const cut = Date.now() - 2*864e5, open = S.shift && S.shift.id;
-  S.sales = S.sales.filter(s => s.at > cut || s.shiftId===open);
-  S.shifts = S.shifts.filter(s => (s.closedAt||0) > cut);
-  S.time = S.time.filter(e => e.at > cut);
+  const keepSales = new Set(), keepShifts = new Set(), keepTime = new Set();
+  (S.outbox||[]).concat(S.failed||[]).forEach(op => {
+    if(!op) return;
+    if(op.op==='sale' && op.sale){ keepSales.add(op.sale.id); if(op.sale.shift_id) keepShifts.add(op.sale.shift_id) }
+    else if(op.op==='void' && op.id) keepSales.add(op.id);
+    else if(op.op==='shift' && op.row) keepShifts.add(op.row.id);
+    else if(op.op==='close' && op.id) keepShifts.add(op.id);
+    else if(op.op==='time' && op.row) keepTime.add(op.row.id);
+    else if(op.op==='selfie' && op.id) keepTime.add(op.id);
+  });
+  S.sales = S.sales.filter(s => s.at > cut || s.shiftId===open || keepSales.has(s.id) || keepShifts.has(s.shiftId));
+  S.shifts = S.shifts.filter(s => (s.closedAt||0) > cut || keepShifts.has(s.id));
+  S.time = S.time.filter(e => e.at > cut || keepTime.has(e.id));
 }
 
 // ---- crew PINs: checked by the server; remembered on this tablet so they still work offline ----
@@ -1132,7 +1168,13 @@ function askFloat(cash, last){
     <div class="row ask">${oxBtn(false, 'floatno', 'Count again')}${oxBtn(true, 'floatok', 'Yes, it’s right')}</div></div>`);
 }
 function doClose(c){
-  const sh = S.shift; sh.counted = c; sh.closedAt = Date.now(); S.shifts.push(sh); S.shift = null; UI.second = false; save();
+  const sh = S.shift, prevC = sh.counted, prevCl = sh.closedAt;
+  sh.counted = c; sh.closedAt = Date.now(); S.shifts.push(sh); S.shift = null; UI.second = false;
+  if(!save()){
+    S.shifts.pop(); sh.counted = prevC; sh.closedAt = prevCl; S.shift = sh;
+    toast('Tablet storage is full — shift close was not saved. Tell HQ.');
+    renderSync(); return;
+  }
   enqueue({op:'close', id:sh.id, closed_at:iso(sh.closedAt), counted_cash:c});
   renderZ(sh); renderTop();
 }
@@ -1154,7 +1196,15 @@ function completeSale(scratch){
     lines:UI.cart, gross:t.gross, disc:t.disc, total:t.net, tendered:tend, change: tend!=null ? tend - t.net : null, void:null,
     scDue: scratch ? scratch.due : null, scGiven: scratch ? scratch.given : null};
   const up = upsFor(UI.cart); if(up){ sale.upsO = up.offer; sale.upsR = up.r }
-  S.sales.push(sale); S.nextNo++; save();
+  S.sales.push(sale); S.nextNo++;
+  if(!save()){
+    S.sales.pop(); S.nextNo--;
+    showOv(`<div class="sh-top"><div><h3>Can’t save sale</h3><h2>Tablet storage is full</h2></div><button class="x" data-act="closeov" aria-label="Close">${I_X}</button></div>
+      <div class="callout bad"><span>This sale was <b>not</b> saved because the tablet is out of storage space.</span></div>
+      <p>The order is still in your cart. Tap <b>Sync now</b> once internet is back, or tell HQ to free space on this tablet before taking more orders.</p>
+      <div class="row ask"><button class="btn" data-act="closeov">Back to order</button>${MODE==='live'?'<button class="charge" data-act="syncnow">Sync now</button>':''}</div>`);
+    renderSync(); return;
+  }
   if(MODE==='live'){
     const lines = sale.lines.map(l=>{ const a = lineAmt(l); l.lid = uid();
       return {id:l.lid, sale_id:sale.id, menu_item_id:l.drinkId, size:l.size, qty:l.qty, base_price:l.base, toppings:l.tops, toppings_price:l.top,
@@ -1228,11 +1278,11 @@ function renderClose(counted){
     <p class="hint">${esc(crewName(sh.crewId))} · opened ${fmtTime(sh.openedAt)} · ${m.n} sales</p></div>`);
   const ci = $('counted'); ci.focus(); ci.setSelectionRange(ci.value.length, ci.value.length);
 }
-// ---- day total: every shift opened that day, so it adds up to the Z reports exactly (JB 11.27.2026) ----
-const dayKey = t => new Date(t).toDateString();
+// ---- day total: every shift opened that day in Asia/Manila time, so it matches HQ and the Z reports (JB 11.27.2026) ----
+const dayKey = t => phDate(t);
 function renderDay(){
-  const back = UI.dayBack ? 1 : 0, d = new Date(); d.setDate(d.getDate() - back);
-  const key = d.toDateString(), all = S.shifts.concat(S.shift ? [S.shift] : []);
+  const back = UI.dayBack ? 1 : 0, key = phDate(Date.now() - back*864e5);
+  const d = new Date(key + 'T12:00:00+08:00'), all = S.shifts.concat(S.shift ? [S.shift] : []);
   const list = all.filter(sh => dayKey(sh.openedAt)===key).sort((a,b)=>a.openedAt-b.openedAt);
   const ms = list.map(sh => ({sh, m:summary(sh)}));
   const add = (o, f) => ms.reduce((a,x)=>a+f(x), 0), tot = {}, ch = {};
@@ -1243,7 +1293,7 @@ function renderDay(){
   const rowsOf = (o, nm) => Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="row"><span>${nm(k)}</span><span>${peso(v)}</span></div>`).join('') || '<span class="hint">None</span>';
   const ovsTxt = v => Math.abs(v)<0.01 ? 'Balanced' : (v>0?'Over ':'Short ') + peso(Math.abs(v));
   showScreen(`<div class="panel">
-    <div class="row"><div><h3 class="eyebrow">Day total · ${esc(STORE.name)}</h3><h1>${d.toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'})}</h1></div><button class="x" data-act="daydone" aria-label="Close">${I_X}</button></div>
+    <div class="row"><div><h3 class="eyebrow">Day total · ${esc(STORE.name)}</h3><h1>${d.toLocaleDateString('en-PH',{timeZone:'Asia/Manila',weekday:'short',month:'short',day:'numeric'})}</h1></div><button class="x" data-act="daydone" aria-label="Close">${I_X}</button></div>
     <div class="seg" role="group" aria-label="Day"><button data-act="dayset" data-id="0" aria-pressed="${!back}">Today</button><button data-act="dayset" data-id="1" aria-pressed="${!!back}">Yesterday</button></div>
     <div class="kpis num"><div class="kpi"><b>${peso(net)}</b><span>Net sales</span></div><div class="kpi"><b>${n}</b><span>Sales</span></div><div class="kpi"><b>${nv}</b><span>Voids${nv?' · '+peso(vamt):''}</span></div></div>
     <div class="card num"><h3>Check against the deposit and the apps</h3>${rowsOf(tot, k=>payN[k]||k)}
@@ -1314,7 +1364,7 @@ function renderWhoSells(){
   showScreen(`<div class="panel"><div class="row"><div><h3 class="eyebrow">Before you charge</h3><h1>${why}${last ? ' · ' + fmtTime(last.at) : ''}</h1></div><button class="x" data-act="${c?'wsback':'closescreen'}" aria-label="Back">${I_X}</button></div>
     ${body}${demoPinHint()}</div>`);
 }
-const isToday = t => new Date(t).toDateString() === new Date().toDateString();
+const isToday = t => phDate(t) === phDate();
 const hm = ms => { const m = Math.max(0, Math.round(ms/60000)); return Math.floor(m/60) + 'h ' + (m%60) + 'm' };
 function crewDay(id){
   const ev = S.time.filter(e=>e.crewId===id && isToday(e.at)).sort((a,b)=>a.at-b.at);
@@ -1356,7 +1406,7 @@ function renderClock(){
       <label class="charge" for="selfie">Open camera</label>
       <input type="file" id="selfie" accept="image/*" capture="user" hidden></div>`;
   showScreen(`<div class="panel"><div class="row"><h1>${c ? esc(c.name) : 'Time in / out'}</h1><button class="x" data-act="${c?'tback':'clockdone'}" aria-label="Back">${I_X}</button></div>
-    ${body}<p class="hint">${MODE==='live' ? 'Times are confirmed by HQ’s server clock. Punches made without internet are marked for checking.' : 'Times use this tablet’s clock.'}</p>${demoPinHint()}</div>`);
+    ${body}<p class="hint">${MODE==='live' ? 'Times are confirmed by HQ’s server clock. Punches made without internet are marked for checking.' : 'Times use this tablet’s clock.'} Time out does not close the shift — use Shift tools → Close shift at closing.</p>${demoPinHint()}</div>`);
 }
 function saveSelfie(file){
   if($('selfie')) $('selfie').value = '';   // so the same button works again right away
@@ -1369,8 +1419,9 @@ function saveSelfie(file){
     cv.width = Math.round(img.width*k); cv.height = Math.round(img.height*k);
     cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
     const ev = {id: uid(), crewId:tc.crew, type:tc.act, at:Date.now(), photo:cv.toDataURL('image/jpeg', .65)};
-    S.time.push(ev); save();
-    enqueue({op:'time', photo:ev.photo, path:S.storeId + '/' + new Date(ev.at).toLocaleDateString('en-CA') + '/' + ev.id + '.jpg',
+    S.time.push(ev);
+    if(!save()){ S.time.pop(); toast('Tablet storage is full — time punch was not saved. Tell HQ.'); renderSync(); return }
+    enqueue({op:'time', photo:ev.photo, path:S.storeId + '/' + phDate(ev.at) + '/' + ev.id + '.jpg',
       // the database replaces this phone time with its own clock; offline punches are flagged for payroll (F-11)
       row:{id:ev.id, store_id:S.storeId, crew_id:ev.crewId, type:ev.type, at:iso(ev.at), photo_path:null, offline:!navigator.onLine}});
     toast(crewName(ev.crewId) + ': ' + TC_LABEL[ev.type] + ' at ' + fmtTime(ev.at));
@@ -1471,7 +1522,7 @@ document.addEventListener('click', e=>{
     case 'void': UI.voiding = id; UI.vreason = null; renderSales(); break;
     case 'vreason': UI.vreason = b.dataset.r; renderSales(); break;
     case 'vcancel': UI.voiding = null; renderSales(); break;
-    case 'vconfirm': { const s = S.sales.find(x=>x.id===UI.voiding); s.void = {reason:UI.vreason, at:Date.now(), by:S.shift.crewId}; save();
+    case 'vconfirm': { const s = S.sales.find(x=>x.id===UI.voiding); const prevV = s.void; s.void = {reason:UI.vreason, at:Date.now(), by:S.shift.crewId}; if(!save()){ s.void = prevV; toast('Tablet storage is full — void was not saved. Tell HQ.'); renderSync(); break }
       enqueue({op:'void', id:s.id, voided_at:iso(s.void.at), void_reason:s.void.reason, voided_by:s.void.by});
       UI.voiding = null; toast('Sale #' + s.no + ' voided'); renderSales(); renderTop(); break }
     case 'close': closeOv(); if(S.shift){ if(UI.cart.length){ toast('Finish or clear the current order first'); return } pullOfficeVoids().finally(()=>renderClose('')) } break;
@@ -1516,7 +1567,10 @@ document.addEventListener('click', e=>{
       try{ localStorage.setItem(SND_KEY, nx) }catch(_){} sndUnlock(); snd('sale', nx); renderMenu(); break }
     case 'syncnow': closeOv(); if(navigator.onLine){ refreshCatalog(); sync(); toast('Syncing…') } else toast('No internet right now. Everything is saved on this tablet.'); break;
     case 'signout':
-      if(S.outbox.length){ toast('Wait until everything is synced before signing out'); return }
+      if(S.outbox.length || (S.failed||[]).length){
+        toast((S.failed||[]).length ? 'Can’t sign out while Sync problems has unsynced records. Tell HQ first.' : 'Wait until everything is synced before signing out');
+        return;
+      }
       if(!UI.confirmSignout){ UI.confirmSignout = true; renderMenu(); UI.confirmSignout = true; return }
       closeOv(); (sb ? sb.auth.signOut() : Promise.resolve()).finally(()=>{ try{ localStorage.removeItem(KEY_LIVE); localStorage.removeItem(KEY_MODE) }catch(_){} S = {crew:[], shift:null, sales:[], shifts:[], time:[], nextNo:1}; renderSetup() });
       break;
@@ -1598,6 +1652,7 @@ function startPreview(){
   const live = loadKey(KEY_LIVE), mode = (()=>{ try{ return localStorage.getItem(KEY_MODE) }catch(_){ return null } })();
   if(live && live.storeId && mode==='live' && (session || !navigator.onLine)){
     MODE = 'live'; S = live; S.outbox = S.outbox||[]; S.failed = S.failed||[]; S.pinCache = S.pinCache||{}; S.time = S.time||[];
+    if(!S.deviceId) S.deviceId = uid();
     if(S.catalog) applyLiveCatalog(S.catalog);
     if(S.failed.length && S.failRetryVer !== APP_VERSION){ S.failRetryVer = APP_VERSION; retryFailed() }   // a new app version may have fixed the cause
     prune(); save(); renderAll(); refreshCatalog(); sync(); cleanOldSelfies(); pullOfficeVoids(); checkIn();
