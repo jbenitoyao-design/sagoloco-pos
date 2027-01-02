@@ -1,5 +1,14 @@
 # Change log 01.02.2027
 
+## HQ Corrections screen for closed shifts (draft)
+- **Files:** `hq/index.html`; `index.html` only for the version number (`2027-01-02.1` → `2027-01-02.2`, `UPDATE_NOW = false`).
+- **What:** new **Corrections** tab, shown only to the HQ role. Pick a store and a date, see that day's closed shifts, and correct starting cash, counted cash, opening time and closing time (Manila time). **Review changes** shows Before / After, including expected cash and the drawer difference (over / short) recalculated. **Save correction** writes only the changed fields. The correction history for the shift is listed from `shift_corrections`.
+- **Errors:** plain messages when the database update (v35) isn't live yet, when permission is denied, when the database refuses (reopen, negative cash, closing before opening), or when there is no internet. Nothing is saved in those cases.
+- **Reason:** v35 has no reason column, so no reason is asked. A required reason would need a database change.
+- **Database:** no change in this repo. The screen needs v35 (HQ-only update of closed shifts + `shift_corrections`), which is released separately.
+- **Checked:** `check_release.py`, `check_syntax.js`, update robot, crew tablet robot, and a headless browser run of the HQ page with a stubbed database and made-up demo data (HQ sees the tab; franchisee and Franchise Admin don't; before/after; save sends only changed fields; history; v35-missing and permission-denied messages).
+- **Undo:** restore `hq/index.html` and `index.html` from `1094af7`.
+
 ## POS bug pass: sync safety, tablet check-in, storage errors, HQ offline alerts, Manila day bucketing, attendance hours
 - **Files:** `index.html` (`2026-12-28.3` → `2027-01-02.1`, `UPDATE_NOW = false`), `hq/index.html`.
 - **Tablet (`index.html`):**
