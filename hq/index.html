@@ -79,6 +79,8 @@ header.top{position:sticky;top:0;z-index:9;background:var(--surface);box-shadow:
 .primary{width:100%;min-height:48px;padding:12px 16px;border:0;border-radius:var(--r-s);background:var(--cta);color:var(--cta-ink);font:700 var(--t-m)/1.3 var(--font);cursor:pointer}
 .primary.danger{background:var(--bad);color:var(--bad-ink)}
 .primary:disabled{opacity:.4;cursor:default}
+a.primary{display:flex;align-items:center;justify-content:center;text-decoration:none}
+.btn.cta{border-color:var(--cta);background:var(--cta);color:var(--cta-ink);margin-left:auto;white-space:nowrap}   /* the one main action in a filter bar (Visits: Start a visit) */
 .linkbtn{padding:4px 0;border:0;background:none;color:var(--hi);font:600 var(--t-s)/1.4 var(--font);text-align:left;text-decoration:underline;cursor:pointer}
 .linkbtn.danger{color:var(--bad);margin-top:10px}
 .linkbtn[data-void]{color:var(--muted);text-decoration:none} .linkbtn[data-void]:hover{color:var(--bad);text-decoration:underline}
@@ -168,6 +170,10 @@ details summary{margin-top:8px;color:var(--hi);font-size:var(--t-s);cursor:point
 .card h2 + .person{border-top:0;padding-top:0}
 .tag{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:var(--r-full);background:var(--surface-2);color:var(--muted);font-size:var(--t-xs);font-weight:700;vertical-align:middle}
 .tag.good{background:var(--good-bg);color:var(--good)} .tag.warn{background:var(--bad-bg);color:var(--bad)} .tag.first{margin-left:0}
+.tag.orange{background:var(--accent);color:#161B33} .tag.star{background:var(--hi);color:var(--hi-ink)}   /* Visits: GPS not confirmed; ★ required to pass */
+.vtags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .vtags .tag{margin-left:0}
+.vans{padding:10px 0;border-top:1px solid var(--line)} .vans:first-child{border-top:0}
+.vans .thumb{display:block;width:72px;height:72px;margin-top:6px;overflow:hidden;border-radius:var(--r-s);background:var(--surface-2)} .vans .thumb img{width:100%;height:100%;object-fit:cover}
 .lc{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:22px;margin-right:7px;padding:0 6px;border:3px solid var(--lcc,#8A8FA3);border-radius:var(--r-full);background:var(--surface);color:var(--ink);font:700 var(--t-xs)/1 var(--font);white-space:nowrap;vertical-align:middle}   /* drink line codes, e.g. M-01 (C-15) */
 .andon{display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:var(--r-full);background:var(--line);vertical-align:middle}   /* one light per store, same colors as the tablet's bar (C-16) */
 .andon.ok{background:var(--good)} .andon.wait{background:var(--accent)} .andon.bad{background:var(--bad)}
@@ -240,6 +246,7 @@ input.qty{width:56px;min-height:44px;padding:4px;text-align:center} input.qty.wi
   .filters .seg button{flex:1 0 auto;padding-inline:10px}
   .filters .datebox{flex:1 1 0} .datebox label[for$="from"]{display:none}   /* two dates fit in full: 12/21/2026 to 12/27/2026 */
   .filters .last{width:40px;height:40px;padding:0;margin:0} .filters .last span{display:none}
+  .filters .btn.cta{flex:1 1 100%;margin-left:0;min-height:44px}
   .heroline .stats{flex-basis:100%} .stats:has(> :nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
   input.qty.wide{width:78px} .bars{height:150px}
   table.bd td,table.bd th{padding-inline:4px}   /* the first five columns, up to Avg ticket, fit a phone */
@@ -313,6 +320,7 @@ async function start(){
     sb.from('promos').select('id,name')
   ]);
   if(prof.error && /JWT|token|expired/i.test(prof.error.message||'')){ await sb.auth.signOut(); renderSignin(); return }
+  if(!prof.error && prof.data && prof.data.role==='supervisor'){ renderSupervisor(); return }
   if(prof.error || !prof.data || !['hq','franchisee','admin'].includes(prof.data.role)){
     await sb.auth.signOut(); renderSignin('This login is for a store tablet, not HQ. Use your own HQ or franchisee login.'); return;
   }
@@ -323,6 +331,15 @@ async function start(){
   renderShell();
   clearInterval(timer); timer = setInterval(()=>{ if(!document.hidden) freshen() }, 60000);
   if(V.role!=='admin') cleanOldSelfies();
+  if(V.role==='hq') cleanOldVisitPhotos();
+}
+// Area Supervisors (v30) only do store visits: send them to the visit page. Same login, no need to sign in again.
+function renderSupervisor(){
+  $('app').innerHTML = `<div class="signin"><span class="logo"><img src="/hq/logo.png" alt="Sago Loco" width="157" height="48"></span><h1>Store visits have their own page</h1>
+    <p class="muted">Area Supervisor logins use the Store Visit page. You’re already signed in there.</p>
+    <a class="primary" href="/hq/visit/">Open Store Visit</a>
+    <button class="btn full" id="out">Sign out</button></div>`;
+  $('out').onclick = async () => { await sb.auth.signOut(); renderSignin() };
 }
 // 90-day rule, no exceptions: a backup to each store tablet's own daily clean-up, so photos still
 // leave even if a store stops opening its POS. The database refuses to delete anything newer.
@@ -578,6 +595,7 @@ const ICON = {
   refresh:'<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/>',
   close:'<path d="M6 6l12 12M18 6L6 18"/>',
   correct:'<path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M12 8l4 4"/>',
+  visits:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 13l2 2 4-4"/>',
   left:'<path d="M15 5l-7 7 7 7"/>',
   right:'<path d="M9 5l7 7-7 7"/>',
   up:'<path d="M12 20V5M5 12l7-7 7 7"/>',
@@ -588,8 +606,8 @@ function renderShell(){
   const hq = V.role==='hq';
   // HQ: Sales · Menu & prices · Stores & people. Franchisee: Sales · Crew (their own stores only).
   // Franchise Admin (11.27.2026): supply orders only
-  const tabs = hq ? [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['menu','Menu & prices'],['stores','Stores & people'],['correct','Corrections']]
-    : V.role==='admin' ? [['supplies','Supplies']] : [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['stores','Crew']];
+  const tabs = hq ? [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['menu','Menu & prices'],['stores','Stores & people'],['correct','Corrections'],['visits','Visits']]
+    : V.role==='admin' ? [['supplies','Supplies'],['visits','Visits']] : [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['stores','Crew'],['visits','Visits']];
   if(V.tab!=='account' && !tabs.some(t=>t[0]===V.tab)) V.tab = tabs[0][0];
   const title = V.tab==='account' ? 'My account' : (tabs.find(t=>t[0]===V.tab)||tabs[0])[1];
   const name = V.role==='franchisee' ? 'Partner Portal' : 'HQ';
@@ -606,7 +624,7 @@ function renderShell(){
   $('out').onclick = async () => { clearInterval(timer); await sb.auth.signOut(); renderSignin() };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if(V.tab===b.dataset.tab && V.tab==='stores'){ P.sel = null } V.tab = b.dataset.tab; renderShell() });
   $('acct').onclick = () => { V.tab = 'account'; renderShell() };
-  if(V.tab==='account') showAccount(); else if(V.tab==='correct') showCorrections(); else if(V.tab==='menu') showMenu(); else if(V.tab==='supplies') showSupplies(); else if(V.tab==='stores') showStores(); else if(V.tab==='time') showTime(); else showSales();
+  if(V.tab==='account') showAccount(); else if(V.tab==='visits') showVisits(); else if(V.tab==='correct') showCorrections(); else if(V.tab==='menu') showMenu(); else if(V.tab==='supplies') showSupplies(); else if(V.tab==='stores') showStores(); else if(V.tab==='time') showTime(); else showSales();
 }
 // ---------- My account (B-33, v22, 12.07.2026) ----------
 // Logins are HQ-made (e.g. aft@sagoloco.com, not a real inbox), so the person types where reports go,
@@ -2475,6 +2493,190 @@ function bindCorrEditor(){
     await pickCorrShift(sh.id);
     COR.msg = 'Correction saved and added to the history.'; drawCorrections();
   };
+}
+
+// ---------- Visits (database v36): store visits by Area Supervisors, HQ and Franchise Admin ("HQ visit") and
+// franchisee Self-checks. Saved only through the visit page (/hq/visit/) and never changed here. The database hides
+// selfies, GPS, POS attendance and the cash check from franchisees (visit_reports); this page also never shows them.
+const VIS = {store:'all', type:'all', view:'visits', rows:null, issues:null, issErr:'', cash:{}, urls:{}, err:'', seq:0};
+const VIS_COLS = 'id,store_id,started_at,submitted_at,location_confirmed,score,passed,good_notes,help_notes,selfie_path,distance_m,' +
+  'visit_type,visit_label,end_selfie_path,end_distance_m,end_location_confirmed,duration_sec,too_fast,too_fast_reason,pos_timed_in_count,pos_attendance_mismatch';
+const visStaff = () => V.role==='hq' || V.role==='admin';
+const visMissing = e => !!e && (['42P01','42703','PGRST202','PGRST204','PGRST205'].includes(e.code) || /schema cache|does not exist|Could not find/i.test(e.message||''));
+const VIS_V36 = 'Visits aren’t switched on yet: the database update (v36) isn’t live. Nothing is missing; visits will show here once it is.';
+const visWhen = iso => fmtD(dateOf(iso), {weekday:'short', month:'short', day:'numeric'}) + ' ' + timePH(iso);
+const visDur = sec => { if(sec == null) return ''; sec = Math.max(0, Math.floor(sec)); const m = Math.floor(sec/60), s = sec%60; return m ? `${m} min ${s} sec` : `${s} sec` };
+const visM = m => Math.round(Number(m)).toLocaleString('en-PH') + ' m';
+const visLabel = v => v.visit_label || (v.visit_type==='self' ? 'Self-check' : 'HQ visit');
+const visCash = c => { if(!c || c.counted == null) return null; if(c.expected == null) return {cls:'', txt:'No open shift to compare'};
+  const d = Math.round(Number(c.difference)*100)/100; return Math.abs(d) < 0.01 ? {cls:'good', txt:'Cash balanced'} : {cls:'warn', txt:(d < 0 ? 'Cash short ' : 'Cash over ') + peso(Math.abs(d))} };
+// the flag pills on a visit. Start/end GPS distance, POS and cash only for HQ and Franchise Admin.
+function visFlags(v){
+  const staff = visStaff(), out = [], v36 = v.duration_sec != null;   // visits saved before v36 have no end selfie, length or POS check
+  if(v.too_fast) out.push(`<span class="tag warn" title="${esc(v.too_fast_reason||'')}">Too fast</span>`);
+  if(!v.location_confirmed) out.push(`<span class="tag orange">Start GPS not confirmed${staff && v.distance_m != null ? ' · ' + visM(v.distance_m) + ' away' : ''}</span>`);
+  if(v36 && !v.end_location_confirmed) out.push(`<span class="tag orange">End GPS not confirmed${staff && v.end_distance_m != null ? ' · ' + visM(v.end_distance_m) + ' away' : ''}</span>`);
+  if(staff && v.pos_attendance_mismatch) out.push(`<span class="tag warn" title="A2 was marked OK, but nobody was timed in on the POS">POS mismatch · POS: ${esc(v.pos_timed_in_count ?? 0)} timed in</span>`);
+  const c = staff && visCash(VIS.cash[v.id]); if(c) out.push(`<span class="tag ${c.cls}">${esc(c.txt)}</span>`);
+  return out.join('');
+}
+const visScore = v => `<span class="tag ${v.visit_type==='self' ? '' : 'star'}">${esc(visLabel(v))}</span><span class="tag ${v.passed ? 'good' : 'warn'}">${Math.round(Number(v.score)*100)}% · ${v.passed ? 'Pass' : 'Fail'}</span>${v.duration_sec != null ? `<span class="tag">${esc(visDur(v.duration_sec))} on site</span>` : ''}`;
+
+async function showVisits(){
+  if(!$('view')) return;
+  if(VIS.store!=='all' && !V.stores.some(s => s.id===VIS.store)) VIS.store = 'all';
+  await loadVisits();
+}
+async function loadVisits(){
+  const seq = ++VIS.seq;
+  VIS.err = ''; VIS.issErr = ''; VIS.rows = null; VIS.issues = null; VIS.cash = {};
+  drawVisits();
+  let q = sb.from('visit_reports').select(VIS_COLS).order('submitted_at', {ascending:false}).limit(50);
+  if(VIS.store!=='all') q = q.eq('store_id', VIS.store);
+  if(VIS.type!=='all') q = q.eq('visit_type', VIS.type);
+  const [r, iss] = await Promise.all([q, V.role==='franchisee' ? partnerIssues() : visIssues()]);
+  if(seq !== VIS.seq) return;
+  if(r.error){ VIS.err = visMissing(r.error) ? VIS_V36 : /fetch|network/i.test(r.error.message||'') ? 'Couldn’t load the visits. Check the internet, then try again.' : 'Couldn’t load the visits. Try again; if it keeps happening, ask for help.'; drawVisits(); return }
+  VIS.rows = r.data || [];
+  if(iss.error) VIS.issErr = 'Couldn’t load the open issues. Try again.'; else VIS.issues = iss.data;
+  if(visStaff() && VIS.rows.length){
+    const c = await sb.from('visit_cash_checks').select('visit_id,counted,start_cash,cash_sales,expected,difference,shift_id').in('visit_id', VIS.rows.map(v => v.id));
+    if(seq !== VIS.seq) return;
+    if(!c.error) (c.data||[]).forEach(x => VIS.cash[x.visit_id] = x);
+  }
+  drawVisits();
+  // issue photos: one batch of short-lived links
+  const paths = (VIS.issues||[]).map(i => i.photo_path).filter(p => p && !VIS.urls[p]);
+  if(paths.length){ const s = await sb.storage.from('visits').createSignedUrls(paths, 3600);
+    if(seq === VIS.seq && !s.error){ (s.data||[]).forEach((x, i) => { if(x && x.signedUrl) VIS.urls[paths[i]] = x.signedUrl }); if(VIS.view==='issues') drawVisits() } }
+}
+async function visIssues(){
+  let q = sb.from('visit_open_issues').select('store_id,item_id,code,item_text,critical,opened_visit_id,opened_at,note,photo_path').order('opened_at');
+  if(VIS.store!=='all') q = q.eq('store_id', VIS.store);
+  const r = await q;
+  return r.error ? {error:r.error} : {data:r.data||[]};
+}
+// franchisees can't read visit_open_issues (it reads the visits table, which is HQ-only), so work the same rule out
+// from the visits they can see: an item marked Not OK with no later OK at that store is still open.
+async function partnerIssues(){
+  let q = sb.from('visit_reports').select('id,store_id,submitted_at').order('submitted_at', {ascending:false}).limit(100);
+  if(VIS.store!=='all') q = q.eq('store_id', VIS.store);
+  const vr = await q; if(vr.error) return {error:vr.error};
+  const vis = {}; (vr.data||[]).forEach(v => vis[v.id] = v);
+  if(!vr.data.length) return {data:[]};
+  const ar = await sb.from('visit_answers_reports').select('visit_id,item_id,code,item_text,critical,ox,note,photo_path').in('visit_id', Object.keys(vis)).not('ox', 'is', null);
+  if(ar.error) return {error:ar.error};
+  const open = {};
+  (ar.data||[]).map(a => Object.assign({}, a, {v: vis[a.visit_id]})).sort((a,b) => Date.parse(a.v.submitted_at) - Date.parse(b.v.submitted_at)).forEach(a => {
+    const k = a.v.store_id + '|' + a.item_id;
+    if(a.ox==='o') delete open[k];
+    else if(!open[k]) open[k] = {store_id:a.v.store_id, item_id:a.item_id, code:a.code, item_text:a.item_text, critical:a.critical, opened_visit_id:a.visit_id, opened_at:a.v.submitted_at, note:a.note, photo_path:a.photo_path};
+  });
+  return {data:Object.values(open).sort((a,b) => Date.parse(a.opened_at) - Date.parse(b.opened_at))};
+}
+function drawVisits(){
+  const el = $('view'); if(!el || V.tab!=='visits') return;
+  const self = V.role==='franchisee', rows = VIS.rows, iss = VIS.issues;
+  const href = '/hq/visit/' + (VIS.store!=='all' ? '?store=' + encodeURIComponent(VIS.store) : '');
+  const types = [['all','All'],['hq','HQ visits'],['self','Self-checks']];
+  const views = [['visits','Visits' + (rows ? ` (${rows.length}${rows.length===50 ? '+' : ''})` : '')],['issues','Open issues' + (iss ? ` (${iss.length})` : '')]];
+  el.innerHTML = `<div class="filters">
+      <select id="v_store" aria-label="Store" ${V.stores.length<=1?'hidden':''}><option value="all">All stores</option>${V.stores.map(s => `<option value="${esc(s.id)}" ${s.id===VIS.store?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+      <div class="seg" role="group" aria-label="Visit type">${types.map(([k,l]) => `<button data-vtype="${k}" aria-pressed="${VIS.type===k}">${l}</button>`).join('')}</div>
+      <a class="btn cta" href="${esc(href)}">${icon('visits',18)} ${self ? 'Do a Self-check' : 'Start a visit'}</a>
+    </div>
+    <div class="filters"><div class="seg" role="group" aria-label="Show">${views.map(([k,l]) => `<button data-vview="${k}" aria-pressed="${VIS.view===k}">${esc(l)}</button>`).join('')}</div></div>
+    <div id="v_body"></div>`;
+  $('v_store').onchange = e => { VIS.store = e.target.value; loadVisits() };
+  el.querySelectorAll('[data-vtype]').forEach(b => b.onclick = () => { VIS.type = b.dataset.vtype; loadVisits() });
+  el.querySelectorAll('[data-vview]').forEach(b => b.onclick = () => { VIS.view = b.dataset.vview; drawVisits() });
+  const body = $('v_body');
+  if(VIS.err){ body.innerHTML = `<div class="callout fail" role="alert"><span>${esc(VIS.err)}</span><button class="btn" id="v_retry">Try again</button></div>`; $('v_retry').onclick = loadVisits; return }
+  if(VIS.view==='issues'){
+    if(VIS.issErr){ body.innerHTML = `<div class="callout fail" role="alert"><span>${esc(VIS.issErr)}</span><button class="btn" id="v_retry">Try again</button></div>`; $('v_retry').onclick = loadVisits; return }
+    if(!iss){ body.innerHTML = '<p class="empty">Loading open issues…</p>'; return }
+    body.innerHTML = !iss.length ? '<div class="card"><p class="empty">No open issues. An item marked Not OK shows here until a later visit marks it OK.</p></div>'
+      : `<p class="muted">Items marked Not OK on a visit, oldest first. An issue closes when a later visit at that store marks the item OK.</p>
+        <div class="card">${iss.map(i => { const u = i.photo_path && VIS.urls[i.photo_path], inList = (rows||[]).some(v => v.id===i.opened_visit_id);
+          return `<div class="vans"><div><b>${esc(storeName(i.store_id))}</b> · <b>${esc(i.code)}</b>${i.critical ? ' <span class="tag star">★ Required to pass</span>' : ''}</div>
+            <div>${esc(i.item_text)}</div>
+            <div class="muted">Open since ${esc(visWhen(i.opened_at))}</div>
+            ${i.note ? `<div class="prewrap">${esc(i.note)}</div>` : ''}
+            <div class="acts">${u ? `<a class="thumb" href="${esc(u)}" target="_blank" rel="noopener" title="View photo"><img src="${esc(u)}" alt="${esc(i.code)} photo" loading="lazy"></a>` : i.photo_path ? '<span class="muted">Loading photo…</span>' : ''}
+              ${inList ? `<button class="linkbtn" data-vopen="${esc(i.opened_visit_id)}">Open the visit</button>` : ''}</div></div>` }).join('')}</div>`;
+  } else if(!rows){ body.innerHTML = '<p class="empty">Loading visits…</p>'; return }
+  else if(!rows.length){ body.innerHTML = `<div class="card"><p class="empty">No visits yet${VIS.store!=='all' ? ' at this store' : ''}${VIS.type==='hq' ? ' (HQ visits)' : VIS.type==='self' ? ' (Self-checks)' : ''}.</p></div>`; return }
+  else {
+    body.innerHTML = `<div class="list">${rows.map(v => `<button class="item" data-vopen="${esc(v.id)}"><div><div class="nm">${esc(storeName(v.store_id))} · ${esc(visWhen(v.submitted_at))}</div>
+        <div class="vtags">${visScore(v)}${visFlags(v)}</div></div>${icon('right',20)}</button>`).join('')}</div>
+      ${rows.length===50 ? '<p class="muted">Showing the newest 50. Pick a store to see older visits there.</p>' : ''}`;
+  }
+  body.querySelectorAll('[data-vopen]').forEach(b => b.onclick = () => openVisit(b.dataset.vopen));
+}
+async function openVisit(id){
+  const v = (VIS.rows||[]).find(x => x.id===id); if(!v) return;
+  const staff = visStaff();
+  openSheet(storeName(v.store_id) + ' · ' + visWhen(v.submitted_at), '<p class="empty">Loading the visit…</p><div id="v_det"></div>');
+  const a = await sb.from('visit_answers_reports').select('code,section,item_text,kind,critical,sort,ox,num,note,photo_path,answered_at,photo_captured_at').eq('visit_id', id).order('sort');
+  const box = $('v_det'); if(!box) return;
+  box.previousElementSibling.remove();
+  if(a.error){ box.innerHTML = `<div class="callout">${esc(visMissing(a.error) ? VIS_V36 : 'Couldn’t load the checklist answers. Check the internet and try again.')}</div>`; return }
+  const ans = a.data || [];
+  const paths = ans.map(x => x.photo_path).concat(staff ? [v.selfie_path, v.end_selfie_path] : []).filter(Boolean);
+  const urls = {};
+  if(paths.length){ const s = await sb.storage.from('visits').createSignedUrls(paths, 600); if(!s.error) (s.data||[]).forEach((x, i) => { if(x && x.signedUrl) urls[paths[i]] = x.signedUrl }) }
+  if(!$('v_det')) return;
+  const gps = (ok, d) => ok ? `At the store${d != null ? ' · ' + visM(d) : ''}` : `Not confirmed${d != null ? ' · ' + visM(d) + ' away' : ' · no store location or no GPS'}`;
+  const fig = (p, label, cap) => `<figure><div class="frame">${urls[p] ? `<a href="${esc(urls[p])}" target="_blank" rel="noopener"><img src="${esc(urls[p])}" alt="${esc(label)}"></a>` : `<span class="muted" style="padding:10px;text-align:center">${p ? 'Photo not available' : 'No photo'}</span>`}</div><figcaption class="muted">${esc(label)} · ${esc(cap)}</figcaption></figure>`;
+  const c = VIS.cash[v.id], cv = visCash(c);
+  let html = `<div class="card"><div class="vtags" style="margin-top:0">${visScore(v)}</div>${visFlags(v) ? `<div class="vtags">${visFlags(v)}</div>` : ''}
+      <div class="rows gap-m"><div class="row"><span>Started</span><span class="r num">${esc(timePH(v.started_at))}</span></div>
+        <div class="row"><span>Submitted</span><span class="r num">${esc(timePH(v.submitted_at))}</span></div>
+        ${v.duration_sec != null ? `<div class="row"><span>Time on site</span><span class="r num">${esc(visDur(v.duration_sec))}</span></div>` : ''}</div>
+      ${v.too_fast && v.too_fast_reason ? `<p class="muted">Too fast: ${esc(v.too_fast_reason)}</p>` : ''}</div>`;
+  if(staff){
+    html += `<div class="card"><h2>Check-in and check-out</h2><div class="photos">${fig(v.selfie_path, 'Start selfie', gps(v.location_confirmed, v.distance_m))}${v.duration_sec != null ? fig(v.end_selfie_path, 'End selfie', gps(v.end_location_confirmed, v.end_distance_m)) : ''}</div></div>
+      <div class="card"><h2>Blind cash count</h2>${!c ? `<p class="muted">${v.visit_type==='self' ? 'Skipped on a Self-check.' : 'No cash check saved for this visit.'}</p>`
+        : `<div class="rows"><div class="row"><span>Counted</span><span class="r num">${c.counted == null ? 'Not counted' : peso(Number(c.counted))}</span></div>
+          <div class="row"><span>Expected</span><span class="r num">${c.expected == null ? 'No open shift' : peso(Number(c.expected))}</span></div>
+          <div class="row"><span>Difference</span><span class="r">${cv ? `<span class="tag ${cv.cls}">${esc(cv.txt)}</span>` : 'Not counted'}</span></div></div>
+          ${c.expected != null ? `<p class="muted">Expected = starting cash ${peso(Number(c.start_cash))} + cash sales ${peso(Number(c.cash_sales))} of the open shift at submit.</p>` : ''}`}</div>
+      <div class="card"><h2>POS attendance</h2>${v.pos_timed_in_count == null ? '<p class="muted">Not checked. This visit was saved before the POS check existed.</p>'
+        : `<div class="row"><span>Timed in on the POS at visit time</span><span class="r num">${esc(v.pos_timed_in_count)}</span></div>
+          ${v.pos_attendance_mismatch ? '<div class="callout gap-s">POS mismatch: A2 was marked OK (everyone timed in), but nobody was timed in on the POS.</div>' : '<p class="muted">No mismatch.</p>'}`}</div>`;
+  }
+  html += `<div class="card"><h2>Notes</h2><h3>What’s going well</h3><p class="prewrap">${v.good_notes ? esc(v.good_notes) : '<span class="muted">Nothing written.</span>'}</p>
+      <h3>What needs help</h3><p class="prewrap">${v.help_notes ? esc(v.help_notes) : '<span class="muted">Nothing written.</span>'}</p></div>
+    <div class="card"><h2>Checklist</h2>${!ans.length ? '<p class="muted">No answers saved.</p>' : ans.map(x => {
+      const res = x.kind==='ox' ? (x.ox==='o' ? '<span class="tag good">OK</span>' : '<span class="tag warn">Not OK</span>') : `<b class="num">${x.code==='E3' ? peso(Number(x.num)) : esc(x.num)}</b>`;
+      const times = [x.answered_at ? 'Ticked ' + timePH(x.answered_at) : '', x.photo_captured_at ? 'Photo taken ' + timePH(x.photo_captured_at) : ''].filter(Boolean).join(' · ');
+      return `<div class="vans"><div class="row"><span><b>${esc(x.code)}</b>${x.critical ? ' <span class="tag star">★</span>' : ''} ${esc(x.item_text)}</span><span class="r">${res}</span></div>
+        ${x.note ? `<div class="prewrap">${esc(x.note)}</div>` : ''}${times ? `<div class="muted">${esc(times)}</div>` : ''}
+        ${x.photo_path ? (urls[x.photo_path] ? `<a class="thumb" href="${esc(urls[x.photo_path])}" target="_blank" rel="noopener" title="View photo"><img src="${esc(urls[x.photo_path])}" alt="${esc(x.code)} photo" loading="lazy"></a>` : '<div class="muted">Photo not available (photos are deleted after 180 days).</div>') : ''}</div>` }).join('')}</div>`;
+  $('v_det').innerHTML = html;
+}
+// 180-day rule for visit photos (HQ only, at most once a day on this computer), like cleanOldSelfies().
+// Folders are <store>/<visit client_id>/. Folders of visits saved in the last 180 days are skipped without listing them.
+// The database refuses to delete anything newer than 180 days.
+async function cleanOldVisitPhotos(){
+  try{
+    const today = phDate(); if(localStorage.getItem('slhq-visit-clean')===today) return;
+    const cut = Date.now() - 181*864e5, recent = new Set();
+    const r = await sb.from('visits').select('client_id').gte('submitted_at', new Date(cut).toISOString()).limit(10000);
+    if(r.error) return;   // v30 not live or no internet: try again next time
+    (r.data||[]).forEach(x => recent.add(x.client_id));
+    for(const s of V.stores){
+      const dirs = await sb.storage.from('visits').list(s.id, {limit:1000});
+      if(dirs.error) continue;
+      for(const d of dirs.data.filter(x => !x.id && !recent.has(x.name))){   // folders have no id
+        const files = await sb.storage.from('visits').list(s.id + '/' + d.name, {limit:100});
+        if(files.error) continue;
+        const old = files.data.filter(f => f.id && f.created_at && Date.parse(f.created_at) < cut).map(f => s.id + '/' + d.name + '/' + f.name);
+        if(old.length) await sb.storage.from('visits').remove(old);
+      }
+    }
+    localStorage.setItem('slhq-visit-clean', today);
+  }catch(_){ /* tries again next time HQ opens */ }
 }
 
 // ---- sheets: forms, confirmations, results (reuse the menu editor's sheet) ----

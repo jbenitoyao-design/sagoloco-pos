@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#161B33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SL Visit">
+<link rel="manifest" href="/hq/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/hq/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/hq/icon-192.png">
+<title>Sago Loco SOS · Store Visit</title>
+<meta name="description" content="Store visit checklist for Sago Loco area supervisors, HQ and franchise partners.">
+<style>
+/* Same tokens as /hq/index.html: text sizes, corners and colors come only from the names in :root. */
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --t-xs:12px; --t-s:14px; --t-m:16px; --t-l:18px; --t-xl:24px; --t-xxl:36px;   /* the only six text sizes */
+  --r-s:8px; --r-m:12px; --r-full:999px;                                        /* the only three corners */
+  --bg:#F0F2F5; --surface:#FFFFFF; --surface-2:#F0F2F5; --chip:#E4E6EB; --line:#E4E6EB; --ink:#1C1E21; --muted:#5F6166;
+  --cta:#C94A06; --cta-ink:#FFFFFF; --hi:#161B33; --hi-ink:#FFFFFF; --sel:#EEF0F7; --accent:#F5901E;   /* orange = the one main button and the open tab; navy = chosen; mango = charts */
+  --good:#16794A; --good-bg:#E5F4EC; --bad:#B42D24; --bad-ink:#FFFFFF; --bad-bg:#FCEBE9;
+  --shadow:0 0 0 1px #E1E4E9; --shadow-up:0 8px 30px rgba(22,27,51,.25); --border:#D5D8DE; --edge:rgba(22,27,51,.16);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){ :root{
+  --bg:#18191A; --surface:#242526; --surface-2:#3A3B3C; --chip:#3A3B3C; --line:#3E4042; --ink:#E4E6EB; --muted:#B0B3B8;
+  --cta:#F58A45; --cta-ink:#1A1420; --hi:#E4E6EB; --hi-ink:#161B33; --sel:#2D3146; --accent:#F5A34A;
+  --good:#4CC38A; --good-bg:#12301F; --bad:#F7988E; --bad-ink:#161B33; --bad-bg:#3A1A17;
+  --shadow:0 0 0 1px #3E4042; --shadow-up:0 8px 30px rgba(0,0,0,.5); --border:#4E5052; --edge:rgba(0,0,0,.5);
+  color-scheme:dark;
+}}
+
+/* ---------- basics (same as HQ) ---------- */
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,button,a,label,input,select,textarea{touch-action:manipulation}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--t-m)/1.45 var(--font);-webkit-text-size-adjust:100%}
+h1,h2,h3{text-wrap:balance} h3{font-size:var(--t-m);margin:16px 0 6px} p{text-wrap:pretty}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted);font-size:var(--t-s)}
+.empty{color:var(--muted);text-align:center;padding:24px 0}
+.gap-s.gap-s{margin-top:8px} .gap-m.gap-m{margin-top:12px} p.gap-s,p.gap-m{margin-bottom:0}
+svg{flex:none}
+
+/* ---------- page frame: one narrow column for phones ---------- */
+.wrap{max-width:560px;margin:0 auto;padding:0 16px calc(32px + env(safe-area-inset-bottom))}
+header.top{position:sticky;top:0;z-index:9;background:var(--surface);box-shadow:var(--shadow);margin:0 calc(50% - 50vw) 14px;padding:env(safe-area-inset-top) calc(50vw - 50%) 0}
+.toprow{display:flex;align-items:center;gap:12px;min-height:56px}
+.logo img{height:30px;width:auto;display:block}
+.topname{flex:1;font-size:var(--t-m);font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topname small{display:block;font-size:var(--t-xs);font-weight:400;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+.ptitle{font-size:var(--t-xl);font-weight:700;line-height:1.2;margin:4px 0 4px}
+.stepno{margin:0 0 12px;color:var(--muted);font-size:var(--t-s);font-weight:600}
+
+/* ---------- buttons (same as HQ) ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:var(--r-s);background:var(--surface);color:var(--ink);font:600 var(--t-s)/1.3 var(--font);text-align:center;text-decoration:none;cursor:pointer}
+.btn.full{width:100%;margin-top:8px}
+.btn:disabled{opacity:.4;cursor:default}
+.primary{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;padding:12px 16px;border:0;border-radius:var(--r-s);background:var(--cta);color:var(--cta-ink);font:700 var(--t-m)/1.3 var(--font);text-align:center;text-decoration:none;cursor:pointer}
+.primary:disabled{opacity:.4;cursor:default}
+.linkbtn{padding:4px 0;border:0;background:none;color:var(--hi);font:600 var(--t-s)/1.4 var(--font);text-align:left;text-decoration:underline;cursor:pointer}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px} .btnrow > *{flex:1 1 120px}
+
+/* ---------- cards, lists, tags, messages (same as HQ) ---------- */
+.card,.list{background:var(--surface);border-radius:var(--r-s);box-shadow:var(--shadow);margin-bottom:12px}
+.card{padding:16px}
+.card > :first-child{margin-top:0} .card > :last-child{margin-bottom:0}
+.card h2{font-size:var(--t-l);font-weight:700;line-height:1.3;margin:0 0 10px}
+.list{overflow:hidden;padding:6px 0}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 12px);margin:0 6px;padding:12px 14px;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:var(--t-m)/1.45 var(--font);text-align:left;cursor:pointer}
+.item:hover:not(:disabled){background:var(--surface-2)} .item:disabled{cursor:default;opacity:.6}
+.item .nm{font-weight:600} .item .pr{margin-top:2px;font-size:var(--t-s);color:var(--muted)}
+.item > svg{color:var(--muted)}
+.tag{display:inline-block;padding:2px 8px;border-radius:var(--r-full);background:var(--surface-2);color:var(--muted);font-size:var(--t-xs);font-weight:700;vertical-align:middle;white-space:nowrap}
+.tag.good{background:var(--good-bg);color:var(--good)} .tag.warn{background:var(--bad-bg);color:var(--bad)}
+.tag.orange{background:var(--accent);color:#161B33}   /* "Location not confirmed": a flag, not a failure */
+.tag.star{background:var(--hi);color:var(--hi-ink)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.callout,.okmsg,.infomsg{margin-bottom:12px;padding:12px;border-radius:var(--r-m);font-size:var(--t-s)}
+.callout{background:var(--bad-bg);color:var(--bad)} .okmsg{background:var(--good-bg);color:var(--good)} .infomsg{background:var(--surface-2);color:var(--ink)}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:4px 0} .row .r{font-weight:600;text-align:right}
+.meter{height:8px;border-radius:var(--r-full);background:var(--surface-2);overflow:hidden;margin:6px 0 0}
+.meter i{display:block;height:100%;background:var(--accent);transition:width .2s}
+
+/* ---------- forms (same as HQ) ---------- */
+.field{display:grid;gap:6px;margin-bottom:12px}
+.field label{font-weight:600}
+.field small{color:var(--muted);font-size:var(--t-s)}
+.field input,textarea.msg{width:100%;min-width:0;padding:12px;border:1px solid transparent;border-radius:var(--r-s);background:var(--surface-2);color:var(--ink);font:var(--t-m)/1.4 var(--font)}
+.field input:focus,textarea.msg:focus{outline:2px solid var(--hi);outline-offset:0;background:var(--surface)}
+textarea.msg{min-height:88px;resize:vertical}
+.signin{max-width:400px;margin:10svh auto 0} .signin .logo img{height:48px;margin-bottom:22px} .signin h1{font-size:var(--t-xl);line-height:1.2;margin:0 0 6px} .signin .sub{margin:0 0 16px;font-size:var(--t-l);font-weight:600}
+
+/* ---------- visit: progress, checklist items ---------- */
+.progress{position:sticky;top:calc(56px + env(safe-area-inset-top));z-index:8;margin:0 -16px 12px;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.progress b{font-size:var(--t-m)}
+.secname{margin:18px 0 8px;font-size:var(--t-l);font-weight:700}
+.vi{scroll-margin-top:140px}
+.vi.todo{box-shadow:inset 0 0 0 2px var(--accent)}
+.vi .head{display:flex;gap:10px;align-items:flex-start}
+.code{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:28px;padding:0 6px;border-radius:var(--r-s);background:var(--chip);font:700 var(--t-s)/1 var(--font)}
+.vi .txt{margin:2px 0 0;font-weight:600}
+.ox{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.ox button,.nums button{min-height:52px;border:2px solid var(--border);border-radius:var(--r-s);background:var(--surface);color:var(--ink);font:700 var(--t-m)/1.2 var(--font);cursor:pointer}
+.ox button[aria-pressed="true"][data-v="o"]{border-color:var(--good);background:var(--good);color:var(--surface)}
+.ox button[aria-pressed="true"][data-v="x"]{border-color:var(--bad);background:var(--bad);color:var(--surface)}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:8px;margin-top:10px}
+.nums button[aria-pressed="true"]{border-color:var(--hi);background:var(--hi);color:var(--hi-ink)}
+.need{margin:8px 0 0;color:var(--bad);font-size:var(--t-s);font-weight:600}
+.shot{display:flex;gap:12px;align-items:center;margin-top:10px}
+.shot .frame{flex:none;display:grid;place-items:center;width:88px;height:88px;overflow:hidden;border-radius:var(--r-m);background:var(--surface-2);color:var(--muted)}
+.shot .frame.big{width:120px;height:160px}
+.shot img{width:100%;height:100%;object-fit:cover}
+.shot .info{flex:1;min-width:0} .shot .info .btn{margin-top:6px}
+.score{font-size:var(--t-xxl);font-weight:700;line-height:1.1;letter-spacing:-.5px}
+
+/* ---------- live camera (full screen) ---------- */
+#cam{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:#000;color:#fff}
+#cam .top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;font-weight:700}
+#cam .stage{position:relative;flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}
+#cam video,#cam img{width:100%;height:100%;object-fit:contain}
+#cam video.mirror{transform:scaleX(-1)}
+#cam .bar{display:flex;gap:10px;justify-content:center;align-items:center;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}
+#cam .bar .btn{min-width:110px}
+#cam .snap{width:76px;height:76px;border:5px solid #fff;border-radius:var(--r-full);background:var(--cta);cursor:pointer}
+#cam .msg{max-width:420px;padding:20px;text-align:center}
+#cam .msg p{margin:0 0 16px}
+#cam .stamp{position:absolute;left:12px;bottom:12px;padding:4px 10px;border-radius:var(--r-full);background:rgba(0,0,0,.6);font-size:var(--t-s)}
+@media (prefers-reduced-motion:reduce){ *{scroll-behavior:auto !important;transition:none !important} }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Sago Loco Store Visit (database v36). One page for Area Supervisors, HQ, Franchise Admin ('HQ visit')
+// and franchisee owners ('Self-check'). The server decides the visit type, checks every answer and works out
+// the score. This page never reads or shows POS cash totals or POS attendance.
+const SB_URL = 'https://fsdaiiazdnkmsqwyxrcj.supabase.co';
+const SB_KEY = 'sb_publishable_qv46qcVUERE-2ivDDbKKAA_eU7QZcS6';
+// same storage key as /hq/, so one sign-in works on both pages (and never replaces a store tablet's login)
+if(!window.supabase){ document.getElementById('app').innerHTML = '<div class="signin"><h1>Couldn’t load the visit page</h1><p class="muted">Part of the page didn’t download. Check the internet, then reload.</p><button class="primary" onclick="location.reload()">Reload</button></div>'; throw new Error('supabase-js did not load') }
+const sb = supabase.createClient(SB_URL, SB_KEY, {auth:{storageKey:'slhq-auth', persistSession:true, autoRefreshToken:true}});
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NET = 'Couldn’t reach the server. Check the internet and try again.';
+const ROLES = ['supervisor','hq','admin','franchisee'];
+const MAX_KB = 290;                 // the bucket refuses files over 300 KB
+const CASH_MAX = 100000;            // same cash rule as the tablet
+const timePH = iso => new Date(iso).toLocaleTimeString('en-PH', {timeZone:'Asia/Manila', hour:'numeric', minute:'2-digit'});
+const datePH = iso => new Date(iso).toLocaleDateString('en-PH', {timeZone:'Asia/Manila', month:'short', day:'numeric', year:'numeric'});
+const phDay = t => new Date(t + 8*36e5).toISOString().slice(0,10);
+const daysAgo = iso => { const d = Math.round((Date.parse(phDay(Date.now())) - Date.parse(phDay(Date.parse(iso))))/864e5); return d <= 0 ? 'today' : d===1 ? 'yesterday' : d + ' days ago' };
+const dur = sec => { sec = Math.max(0, Math.floor(sec||0)); const m = Math.floor(sec/60), s = sec%60; return m ? `${m} min ${s} sec` : `${s} sec` };
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = crypto.getRandomValues(new Uint8Array(1))[0] & 15; return (c==='x' ? r : (r & 3 | 8)).toString(16) });
+const isNet = e => !e || /fetch|network|Failed|timeout|Load failed/i.test((e && e.message) || '');
+const missingDb = e => !!e && (['42P01','42703','42883','PGRST202','PGRST204','PGRST205'].includes(e.code) || /schema cache|does not exist|Could not find the function/i.test(e.message||''));
+const V36_MSG = 'Store visits need the database update (v36). It isn’t live yet, so a visit can’t be started. Nothing was saved. Message HQ.';
+const ICON = {
+  right:'<path d="M9 5l7 7-7 7"/>',
+  left:'<path d="M15 5l-7 7 7 7"/>',
+  camera:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  pin:'<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  out:'<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>'};
+const icon = (k, w=22) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]||''}</svg>`;
+
+// S = who is signed in and what they can pick; V = the visit in progress (kept until it is saved, so a retry is safe)
+const S = {role:null, stores:[], last:{}, lastErr:'', v36:null, items:[], step:'pick', msg:''};
+let V = null, tick = null;
+const isSelf = () => S.role==='franchisee';
+const visitLabel = () => isSelf() ? 'Self-check' : 'HQ visit';
+const storeOf = id => S.stores.find(s => s.id===id);
+const shownItems = () => S.items.filter(i => !(isSelf() && i.hq_only));   // franchisees never see the blind cash count
+
+// ---------- sign in ----------
+function renderSignin(msg){
+  stopTick();
+  $('app').innerHTML = `<div class="signin"><span class="logo"><img src="/hq/logo.png" alt="Sago Loco" width="157" height="48"></span><h1>Store Visit</h1><p class="sub">Sago Loco SOS</p>
+    <p class="muted">For Area Supervisors, HQ and franchise partners. Use the same login as the HQ page.</p>
+    <form id="f" class="card">
+      <div class="field"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      ${msg ? `<div class="callout">${esc(msg)}</div>` : ''}
+      <button class="primary" id="go">Sign in</button>
+    </form>
+    <p class="muted">Forgot your password? Message Sago Loco HQ and we’ll send you a new setup link.</p></div>`;
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault(); $('go').disabled = true; $('go').textContent = 'Signing in…';
+    const {error} = await sb.auth.signInWithPassword({email:$('em').value.trim(), password:$('pw').value});
+    if(error){ renderSignin(/fetch|network/i.test(error.message||'') ? NET : 'Wrong email or password.'); return }
+    start();
+  });
+}
+async function signOut(){
+  if(V && V.started_at && S.step!=='done' && !confirm('Sign out? The visit on this page will be lost.')) return;
+  V = null; S.step = 'pick'; await sb.auth.signOut(); renderSignin();
+}
+
+async function start(){
+  const {data:{session}} = await sb.auth.getSession();
+  const user = session && session.user;
+  if(!user){ renderSignin(); return }
+  $('app').innerHTML = '<p class="empty">Loading…</p>';
+  const [prof, st, items] = await Promise.all([
+    sb.from('profiles').select('role').eq('user_id', user.id).maybeSingle(),
+    sb.from('stores').select('*').order('name'),
+    sb.from('visit_items').select('*').eq('active', true).order('sort')
+  ]);
+  if(prof.error && /JWT|token|expired/i.test(prof.error.message||'')){ await sb.auth.signOut(); renderSignin(); return }
+  if(prof.error){ loadFail(prof.error); return }
+  if(!prof.data || !ROLES.includes(prof.data.role)){
+    await sb.auth.signOut(); renderSignin('This login can’t do store visits. Use your supervisor, HQ or franchise partner login.'); return;
+  }
+  S.role = prof.data.role;
+  if(st.error){ loadFail(st.error); return }
+  if(items.error){ if(missingDb(items.error)){ S.v36 = false } else { loadFail(items.error); return } }
+  S.items = items.data || [];
+  S.stores = (st.data || []).filter(s => s.active !== false);
+  await loadLast();
+  const want = new URLSearchParams(location.search).get('store');
+  if(want && S.v36 && storeOf(want) && (!S.allowed || S.allowed.has(want))){ newVisit(want); return }
+  render();
+}
+function loadFail(err){
+  $('app').innerHTML = `<div class="signin"><div class="callout" role="alert">${esc(isNet(err) ? NET : 'Something went wrong loading the visit page. Try again; if it keeps happening, message HQ.')}</div><button class="primary" id="retry">Try again</button></div>`;
+  $('retry').onclick = start;
+  if(!isNet(err)) console.error(err);
+}
+// last HQ visit and last Self-check per store (v36). The v36 function only returns stores this login may visit.
+async function loadLast(){
+  S.last = {}; S.lastErr = ''; S.allowed = null;
+  const r = await sb.rpc('visit_last_by_store', {with_self_checks: true});
+  if(!r.error){
+    if(S.v36 !== false) S.v36 = true;
+    S.allowed = new Set();
+    (r.data||[]).forEach(x => { S.allowed.add(x.store_id); S.last[x.store_id] = {hq:x.last_hq_visit_at, self:x.last_self_check_at} });
+    return;
+  }
+  if(missingDb(r.error)){
+    S.v36 = false;
+    const o = await sb.rpc('visit_last_by_store');   // v30: one date, every visit counted
+    if(!o.error) (o.data||[]).forEach(x => { S.last[x.store_id] = {hq:x.last_submitted_at, self:null} });
+    return;
+  }
+  if(S.v36 === null) S.v36 = true;   // can't tell right now; submit will say so if the update isn't live
+  S.lastErr = isNet(r.error) ? 'Couldn’t load the last visit dates. Check the internet.' : 'Couldn’t load the last visit dates.';
+}
+
+// ---------- screens ----------
+function frame(title, stepTxt, body){
+  const st = V && storeOf(V.store_id);
+  $('app').innerHTML = `<header class="top"><div class="toprow"><span class="logo"><img src="/hq/logo.png" alt="Sago Loco" width="98" height="30"></span>
+      <div class="topname">${esc(visitLabel())}<small>${esc(st ? st.name : 'Store Visit')}</small></div>
+      <button class="btn" id="out" aria-label="Sign out">${icon('out',18)}</button></div></header>
+    <h1 class="ptitle">${esc(title)}</h1>${stepTxt ? `<p class="stepno">${esc(stepTxt)}</p>` : ''}
+    <div id="view">${body}</div>`;
+  $('out').onclick = signOut;
+  window.scrollTo(0, 0);
+}
+function render(){
+  stopTick();
+  if(S.step==='checkin') return drawCheckin();
+  if(S.step==='list') return drawList();
+  if(S.step==='checkout') return drawCheckout();
+  if(S.step==='done') return drawDone();
+  drawPick();
+}
+
+// Step 1: pick a store
+function drawPick(){
+  const stores = S.allowed ? S.stores.filter(s => S.allowed.has(s.id)) : S.stores;
+  const back = S.role==='supervisor' ? '' : `<p class="gap-m"><a class="linkbtn" href="/hq/">Back to ${isSelf() ? 'Partner Portal' : 'HQ'}</a></p>`;
+  const badge = isSelf() ? '<span class="tag">Self-check · Blind cash count skipped</span>' : '<span class="tag star">HQ visit</span>';
+  const dates = s => { const l = S.last[s.id] || {};
+    return `Last HQ visit: ${l.hq ? esc(datePH(l.hq) + ' (' + daysAgo(l.hq) + ')') : 'none yet'}<br>Last Self-check: ${l.self ? esc(datePH(l.self) + ' (' + daysAgo(l.self) + ')') : 'none yet'}` };
+  frame('Pick a store', 'Step 1 of 5', `
+    <div class="tags">${badge}</div>
+    ${S.msg ? `<div class="okmsg">${esc(S.msg)}</div>` : ''}
+    ${S.v36===false ? `<div class="callout" role="alert">${esc(V36_MSG)}</div>` : ''}
+    ${S.lastErr ? `<div class="infomsg">${esc(S.lastErr)}</div>` : ''}
+    ${stores.length ? `<div class="list">${stores.map(s => `<button class="item" data-store="${esc(s.id)}" ${S.v36===false ? 'disabled' : ''}><div><div class="nm">${esc(s.name)}</div><div class="pr">${dates(s)}</div></div>${icon('right',20)}</button>`).join('')}</div>`
+      : `<p class="empty">${isSelf() ? 'No stores where you can do a Self-check.' : S.role==='supervisor' ? 'No stores are assigned to you yet. Message HQ.' : 'No stores found.'}</p>`}
+    ${back}`);
+  S.msg = '';
+  document.querySelectorAll('[data-store]').forEach(b => b.onclick = () => newVisit(b.dataset.store));
+}
+function newVisit(storeId){
+  V = {client_id: uuid(), store_id: storeId, started_at: null, selfie: null, gps: null, endSelfie: null, endGps: null,
+       ans: {}, good: '', help: '', uploaded: {}, busy: false, err: ''};
+  S.step = 'checkin'; render();
+}
+
+// Step 2: start check-in (selfie + GPS)
+function drawCheckin(){
+  const s = storeOf(V.store_id);
+  frame('Check in', 'Step 2 of 5 · ' + s.name, `
+    <div class="card"><h2>Start selfie</h2>
+      <p class="muted">Take a live selfie at the store. Gallery photos can’t be used.</p>
+      ${shotRow(V.selfie, 'Start selfie', 'c_selfie', 'Take start selfie', true, pathOf('selfie'))}
+    </div>
+    <div class="card"><h2>Location</h2><div id="gpsbox">${gpsHtml(s, V.gps)}</div>
+      <button class="btn full" id="c_gps">${icon('pin',18)} Check location again</button></div>
+    <button class="primary" id="c_go" ${V.selfie ? '' : 'disabled'}>${V.started_at ? 'Back to the checklist' : 'Start checklist'}</button>
+    ${V.selfie ? '' : '<p class="muted gap-s">Take the start selfie first.</p>'}
+    <button class="btn full" id="c_back">${icon('left',18)} Pick another store</button>`);
+  bindShot('c_selfie', async () => { const p = await takePhoto('user', 'Start selfie'); if(p){ V.selfie = p; drawCheckin() } });
+  $('c_gps').onclick = () => readGps('gps');
+  $('c_go').onclick = () => { if(!V.selfie) return; if(!V.started_at) V.started_at = new Date().toISOString(); S.step = 'list'; render() };
+  $('c_back').onclick = () => { if(V.started_at && !confirm('Leave this visit? What you ticked will be lost.')) return; V = null; S.step = 'pick'; render() };
+  if(!V.gps) readGps('gps');
+}
+async function readGps(key){
+  const box = $('gpsbox'); if(box) box.innerHTML = '<p class="muted">Checking location…</p>';
+  const g = await getGps();
+  if(!V) return;
+  V[key] = g;
+  const b = $('gpsbox'); if(b) b.innerHTML = gpsHtml(storeOf(V.store_id), g);
+}
+function getGps(){
+  return new Promise(res => {
+    if(!navigator.geolocation) return res({err:'This phone can’t share its location.'});
+    navigator.geolocation.getCurrentPosition(
+      p => res({lat:p.coords.latitude, lng:p.coords.longitude, acc:Math.round(p.coords.accuracy), at:new Date().toISOString()}),
+      e => res({err: e.code===1 ? 'Location is blocked. Allow location for this page in the phone’s settings, then tap Check location again.' : 'Couldn’t get the location. Move near a window or outside, then tap Check location again.'}),
+      {enableHighAccuracy:true, timeout:20000, maximumAge:0});
+  });
+}
+function distM(a1, o1, a2, o2){
+  const r = x => x*Math.PI/180, h = Math.sin(r(a2-a1)/2)**2 + Math.cos(r(a1))*Math.cos(r(a2))*Math.sin(r(o2-o1)/2)**2;
+  return 6371000 * 2 * Math.asin(Math.sqrt(h));
+}
+// the same rule as the server (within the store's check-in radius). It never blocks the visit.
+function gpsHtml(s, g){
+  if(!g) return '<p class="muted">Checking location…</p>';
+  const no = why => `<div class="tags"><span class="tag orange">Location not confirmed</span></div><p class="muted">${esc(why)} You can still do the visit.</p>`;
+  if(g.err) return no(g.err);
+  if(s.lat == null || s.lng == null) return no('This store’s location isn’t saved yet, so it can’t be checked.');
+  const d = Math.round(distM(Number(s.lat), Number(s.lng), g.lat, g.lng)), rad = Number(s.checkin_radius_m) || 150;
+  const txt = `About ${d.toLocaleString('en-PH')} m from the store (phone accuracy about ${g.acc} m).`;
+  return d <= rad ? `<div class="tags"><span class="tag good">At the store</span></div><p class="muted">${esc(txt)}</p>` : no(txt);
+}
+
+// Step 3: checklist
+const needsPhoto = (it, a) => it.photo_required || (a && a.ox==='x');
+function cashProblem(v){
+  const s = String(v ?? '').trim().replace(/,/g,'');
+  if(s==='') return 'Type the amount';
+  if(!/^\d+(\.\d{1,2})?$/.test(s) || Number(s) > CASH_MAX) return 'Check the amount';
+  return '';
+}
+// what is still missing for one item ('' = done)
+function itemTodo(it){
+  const a = V.ans[it.code];
+  if(it.kind==='ox'){
+    if(!a || !a.ox) return 'Tap OK or Not OK';
+    if(a.ox==='x' && !String(a.note||'').trim()) return 'Add a note: what is wrong?';
+  } else {
+    if(!a || a.raw==null || String(a.raw).trim()==='') return it.hq_only ? 'Type the amount' : 'Pick a number';
+    if(it.hq_only){ const p = cashProblem(a.raw); if(p) return p }
+    else if(!(Number(a.raw) >= Number(it.num_min ?? 0) && (it.num_max == null || Number(a.raw) <= Number(it.num_max)))) return 'Check the number';
+  }
+  if(needsPhoto(it, a) && !(a && a.photo)) return 'Take a live photo';
+  return '';
+}
+const answered = it => { const a = V.ans[it.code]; return !!a && (it.kind==='ox' ? !!a.ox : a.raw != null && String(a.raw).trim() !== '') };
+const elapsed = () => V && V.started_at ? (Date.now() - Date.parse(V.started_at))/1000 : 0;
+
+function drawList(){
+  const items = shownItems(), secs = [];
+  items.forEach(it => { const k = it.code.charAt(0); let g = secs.find(x => x.k===k); if(!g) secs.push(g = {k, name: it.section, items: []}); g.items.push(it) });
+  frame('Checklist', 'Step 3 of 5', `
+    <div class="progress" id="prog"></div>
+    ${isSelf() ? '<div class="infomsg">Self-check: the blind cash count is skipped.</div>' : ''}
+    ${secs.map(g => `<div class="secname">${esc(g.k)} · ${esc(g.name)}</div>${g.items.map(it => `<div class="card vi" id="vi_${esc(it.code)}"></div>`).join('')}`).join('')}
+    <div class="secname">Notes</div>
+    <div class="card">
+      <div class="field"><label for="n_good">What’s going well</label><textarea class="msg" id="n_good" maxlength="2000" placeholder="Praise for the crew, good habits you saw">${esc(V.good)}</textarea></div>
+      <div class="field"><label for="n_help">What needs help</label><textarea class="msg" id="n_help" maxlength="2000" placeholder="What the store should work on next">${esc(V.help)}</textarea></div>
+    </div>
+    <button class="primary" id="l_next">Next: check out</button>`);
+  items.forEach(drawItem);
+  drawProgress();
+  $('n_good').oninput = e => { V.good = e.target.value };
+  $('n_help').oninput = e => { V.help = e.target.value };
+  $('l_next').onclick = () => { S.step = 'checkout'; render() };
+  startTick(drawProgress);
+  if(V.jump){ const el = $('vi_' + V.jump); V.jump = null; if(el) el.scrollIntoView({block:'start'}) }
+}
+function drawProgress(){
+  const el = $('prog'); if(!el || !V) return;
+  const items = shownItems(), n = items.filter(answered).length;
+  el.innerHTML = `<div class="row" style="padding:0"><b class="num">${n} / ${items.length} answered</b><span class="muted num">${esc(Math.floor(elapsed()/60))} min on site</span></div>
+    <div class="meter" role="img" aria-label="${n} of ${items.length} answered"><i style="width:${items.length ? Math.round(n/items.length*100) : 0}%"></i></div>`;
+}
+function drawItem(it){
+  const el = $('vi_' + it.code); if(!el) return;
+  const a = V.ans[it.code] || {}, c = it.code, todo = itemTodo(it), path = pathOf(c);
+  const badges = [it.critical ? '<span class="tag star">★ Required to pass</span>' : '', needsPhoto(it, a) ? '<span class="tag">Live photo required</span>' : ''].filter(Boolean).join('');
+  let input = '';
+  if(it.kind==='ox'){
+    input = `<div class="ox"><button data-v="o" aria-pressed="${a.ox==='o'}">OK</button><button data-v="x" aria-pressed="${a.ox==='x'}">Not OK</button></div>`;
+    if(a.ox==='x') input += `<div class="field gap-m"><label for="note_${c}">What is wrong? (required)</label><textarea class="msg" id="note_${c}" maxlength="1000" placeholder="Say what you saw and what the crew should fix">${esc(a.note||'')}</textarea></div>`;
+  } else if(it.hq_only){
+    input = `<div class="field gap-m"><label for="num_${c}">Cash counted (₱)</label><input id="num_${c}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(a.raw ?? '')}">
+      <small>Count the cash drawer and type the amount. The expected amount is not shown on purpose.</small></div>`;
+  } else {
+    const lo = Number(it.num_min ?? 0), hi = it.num_max == null ? null : Number(it.num_max);
+    if(hi != null && hi - lo <= 6){
+      const opts = []; for(let i = lo; i <= hi; i++) opts.push(i);
+      input = `<div class="nums">${opts.map(v => `<button data-n="${v}" aria-pressed="${a.raw != null && Number(a.raw)===v}">${v}</button>`).join('')}</div>`;
+    } else input = `<div class="field gap-m"><label for="num_${c}">Number</label><input id="num_${c}" inputmode="numeric" autocomplete="off" value="${esc(a.raw ?? '')}"></div>`;
+  }
+  const photo = it.kind==='ox' && !needsPhoto(it, a) && !a.photo ? `<button class="linkbtn gap-s" data-addphoto>Add a photo (optional)</button>`
+    : (needsPhoto(it, a) || a.photo) ? shotRow(a.photo, c + ' photo', 'ph_' + c, 'Take photo', false, path) : '';
+  el.className = 'card vi' + (todo && answered(it) ? ' todo' : '');
+  el.innerHTML = `<div class="head"><span class="code">${esc(c)}</span><div><div class="tags" style="margin-top:0">${badges}</div><p class="txt">${esc(it.item_text)}</p></div></div>
+    ${input}${photo}${todo && answered(it) ? `<p class="need">${esc(todo)}</p>` : ''}`;
+  const set = patch => { V.ans[c] = Object.assign({}, V.ans[c], patch, {answered_at: new Date().toISOString()}) };
+  el.querySelectorAll('.ox button').forEach(b => b.onclick = () => { set({ox: b.dataset.v}); drawItem(it); drawProgress();
+    if(b.dataset.v==='x'){ const n = $('note_' + c); if(n) n.focus() } });
+  el.querySelectorAll('.nums button').forEach(b => b.onclick = () => { set({raw: b.dataset.n}); drawItem(it); drawProgress() });
+  const note = $('note_' + c);
+  if(note) note.oninput = e => { V.ans[c].note = e.target.value; refreshNeed(it) };
+  const num = $('num_' + c);
+  if(num) num.oninput = e => { set({raw: e.target.value}); refreshNeed(it); drawProgress() };
+  const add = el.querySelector('[data-addphoto]');
+  if(add) add.onclick = () => snapItem(it);
+  bindShot('ph_' + c, () => snapItem(it));
+}
+// update only the "still missing" line, so typing in a box never loses focus
+function refreshNeed(it){
+  const el = $('vi_' + it.code); if(!el) return;
+  const todo = itemTodo(it); let p = el.querySelector('.need');
+  el.classList.toggle('todo', !!todo && answered(it));
+  if(!todo){ if(p) p.remove(); return }
+  if(!p){ p = document.createElement('p'); p.className = 'need'; el.appendChild(p) }
+  p.textContent = todo;
+}
+async function snapItem(it){
+  const p = await takePhoto('environment', it.code + ' photo');
+  if(!p || !V) return;
+  V.ans[it.code] = Object.assign({}, V.ans[it.code], {photo: p});
+  drawItem(it); drawProgress();
+}
+
+// photo row: preview + when it was taken + take / retake. A photo already uploaded can't be replaced (the bucket never overwrites).
+function shotRow(p, alt, id, label, big, path){
+  const locked = p && V.uploaded[path];
+  return `<div class="shot"><div class="frame ${big?'big':''}">${p ? `<img src="${esc(p.url)}" alt="${esc(alt)}">` : icon('camera', 28)}</div>
+    <div class="info">${p ? `<div><b>Taken ${esc(timePH(p.at))}</b></div><div class="muted">${locked ? 'Saved. It can’t be changed now.' : 'Live photo'}</div>` : '<div class="muted">No photo yet</div>'}
+      ${locked ? '' : `<button class="btn" id="${id}">${icon('camera',18)} ${p ? 'Retake' : esc(label)}</button>`}</div></div>`;
+}
+function bindShot(id, fn){ const b = $(id); if(b) b.onclick = fn }
+
+// Step 4: check out (end selfie + end GPS), then submit
+function drawCheckout(){
+  const s = storeOf(V.store_id), items = shownItems();
+  const todo = items.map(it => [it, itemTodo(it)]).filter(x => x[1]);
+  const nx = items.filter(it => (V.ans[it.code]||{}).ox==='x').length, n = items.filter(answered).length;
+  const ready = !todo.length && V.endSelfie && !V.busy;
+  frame('Check out', 'Step 4 of 5 · ' + s.name, `
+    <div class="card"><div class="row"><span>Time on site</span><span class="r num" id="k_time">${esc(dur(elapsed()))}</span></div>
+      <p class="muted">Started ${esc(timePH(V.started_at))}. The visit length is saved when you submit.</p></div>
+    <div class="card"><h2>Checklist</h2>
+      <div class="row"><span>Answered</span><span class="r num">${n} of ${items.length}</span></div>
+      <div class="row"><span>Marked Not OK</span><span class="r num">${nx}</span></div>
+      ${todo.length ? `<div class="callout gap-s" role="alert"><b>${todo.length} ${todo.length===1 ? 'item needs' : 'items need'} you:</b>
+        <div>${todo.map(([it, why]) => `<div class="row"><span>${esc(it.code)} · ${esc(why)}</span><button class="linkbtn" data-jump="${esc(it.code)}">Go to item</button></div>`).join('')}</div></div>`
+        : '<div class="okmsg gap-s">Every item is answered.</div>'}
+      <button class="btn full" id="k_back">${icon('left',18)} Back to the checklist</button></div>
+    <div class="card"><h2>End selfie</h2>
+      <p class="muted">Take a live selfie before you leave the store.</p>
+      ${shotRow(V.endSelfie, 'End selfie', 'k_selfie', 'Take end selfie', true, pathOf('end_selfie'))}</div>
+    <div class="card"><h2>Location now</h2><div id="gpsbox">${gpsHtml(s, V.endGps)}</div>
+      <button class="btn full" id="k_gps">${icon('pin',18)} Check location again</button></div>
+    <div id="k_err">${V.err ? `<div class="callout" role="alert">${esc(V.err)}</div>` : ''}</div>
+    <button class="primary" id="k_send" ${ready ? '' : 'disabled'}>${V.busy ? esc(V.busy) : 'Submit visit'}</button>
+    ${!V.endSelfie ? '<p class="muted gap-s">Take the end selfie to submit.</p>' : ''}`);
+  document.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { V.jump = b.dataset.jump; S.step = 'list'; render() });
+  $('k_back').onclick = () => { S.step = 'list'; render() };
+  bindShot('k_selfie', async () => { const p = await takePhoto('user', 'End selfie'); if(p){ V.endSelfie = p; drawCheckout() } });
+  $('k_gps').onclick = () => readGps('endGps');
+  $('k_send').onclick = submit;
+  startTick(() => { const t = $('k_time'); if(t) t.textContent = dur(elapsed()) });
+  if(!V.endGps) readGps('endGps');
+  if(V.err) $('k_err').scrollIntoView({block:'center'});
+}
+const pathOf = name => V ? `${V.store_id}/${V.client_id}/${name}.jpg` : '';
+async function upload(path, blob){
+  if(V.uploaded[path]) return;
+  const r = await sb.storage.from('visits').upload(path, blob, {contentType:'image/jpeg', upsert:false, cacheControl:'3600'});
+  // already there = sent on an earlier try that lost signal before it answered; that photo is kept
+  if(r.error && !(String(r.error.statusCode||r.error.status)==='409' || /already exists|duplicate/i.test(r.error.message||''))) throw Object.assign(new Error(r.error.message||'upload'), {upload:true, cause:r.error});
+  V.uploaded[path] = true;
+}
+function submitProblem(e){
+  const m = (e && e.message) || '';
+  if(e && e.upload){
+    if(/row-level security|policy|403|Unauthorized/i.test(m)) return 'This login isn’t allowed to save photos for this store. Nothing was saved. Message HQ.';
+    if(/size|too large|413/i.test(m)) return 'A photo is too big to save. Retake it and try again.';
+    return 'A photo didn’t upload. Check the internet, then tap Submit visit again. Photos already sent are kept, and the visit won’t be saved twice.';
+  }
+  if(isNet(e)) return 'No internet, or the server didn’t answer. Your visit is still on this page. Tap Submit visit again when you have signal. It won’t be saved twice.';
+  if(missingDb(e)) return V36_MSG;
+  if(/sign in again|JWT|expired/i.test(m)) return 'You were signed out. Open pos.sagoloco.com/hq in a new tab, sign in, then come back and tap Submit visit again.';
+  if(e && e.code==='P0001' && m) return m;   // the server's own plain-English reason, e.g. "Item C2 is marked not OK: add a note and a photo."
+  return 'Couldn’t save the visit. Try again; if it keeps happening, message HQ.';
+}
+async function submit(){
+  if(V.busy) return;
+  const items = shownItems();
+  if(items.some(itemTodo) || !V.endSelfie) return;
+  V.err = ''; V.busy = 'Sending photos…'; drawCheckout();
+  try{
+    const shots = [[pathOf('selfie'), V.selfie], [pathOf('end_selfie'), V.endSelfie]];
+    items.forEach(it => { const a = V.ans[it.code]; if(a && a.photo) shots.push([pathOf(it.code), a.photo]) });
+    let done = 0;
+    for(const [path, p] of shots){ await upload(path, p.blob); done++; V.busy = `Sending photos… ${done} of ${shots.length}`; const b = $('k_send'); if(b) b.textContent = V.busy }
+    V.busy = 'Saving the visit…'; const b = $('k_send'); if(b) b.textContent = V.busy;
+    const g = V.gps && !V.gps.err ? V.gps : {}, eg = V.endGps && !V.endGps.err ? V.endGps : {};
+    const answers = items.map(it => { const a = V.ans[it.code] || {};
+      return {code: it.code, ox: it.kind==='ox' ? a.ox : null, num: it.kind==='ox' ? null : Number(String(a.raw).trim().replace(/,/g,'')),
+        note: it.kind==='ox' && a.ox==='x' ? String(a.note||'').trim() : (String(a.note||'').trim() || null),
+        photo_path: a.photo ? pathOf(it.code) : null, answered_at: a.answered_at || null, photo_captured_at: a.photo ? a.photo.at : null} });
+    const payload = {client_id: V.client_id, store_id: V.store_id, started_at: V.started_at,
+      selfie_path: pathOf('selfie'), gps_lat: g.lat ?? null, gps_lng: g.lng ?? null, gps_accuracy_m: g.acc ?? null,
+      end_selfie_path: pathOf('end_selfie'), end_gps_lat: eg.lat ?? null, end_gps_lng: eg.lng ?? null, end_gps_accuracy_m: eg.acc ?? null,
+      good_notes: V.good.trim(), help_notes: V.help.trim(), answers};
+    const r = await sb.rpc('submit_visit', {payload});
+    if(r.error) throw r.error;
+    V.result = r.data || {}; V.issues = answers.filter(a => a.ox==='x').length; V.busy = false;
+    S.step = 'done'; render();
+  }catch(e){
+    V.busy = false; V.err = submitProblem(e); console.error(e);
+    if(S.step==='checkout') drawCheckout();
+  }
+}
+
+// Step 5: summary (never shows POS cash or POS attendance)
+function drawDone(){
+  const r = V.result, s = storeOf(V.store_id), score = Math.round(Number(r.score||0)*100);
+  const loc = ok => ok ? '<span class="tag good">At the store</span>' : '<span class="tag orange">Location not confirmed</span>';
+  frame('Visit saved', 'Step 5 of 5 · ' + s.name, `
+    <div class="card">
+      <div class="tags" style="margin-top:0"><span class="tag ${r.visit_type==='self' ? '' : 'star'}">${esc(r.visit_label || visitLabel())}</span>${r.duplicate ? '<span class="tag">Already saved earlier</span>' : ''}</div>
+      <div class="score num">${score}%</div>
+      <div class="tags">${r.passed ? '<span class="tag good">Pass</span>' : '<span class="tag warn">Needs attention</span>'}</div>
+      <p class="muted">Pass = 85% or more, and no ★ item marked Not OK.</p></div>
+    ${r.too_fast ? '<div class="callout" role="alert"><b>Flagged: too fast.</b> This visit was very short, or many items were ticked seconds apart. HQ will see this flag.</div>' : ''}
+    <div class="card">
+      <div class="row"><span>Time on site</span><span class="r num">${esc(dur(r.duration_sec))}</span></div>
+      <div class="row"><span>Start location</span><span class="r">${loc(r.location_confirmed)}</span></div>
+      <div class="row"><span>End location</span><span class="r">${loc(r.end_location_confirmed)}</span></div>
+      <div class="row"><span>Issues opened</span><span class="r num">${V.issues}</span></div>
+      ${r.submitted_at ? `<p class="muted gap-s">Saved ${esc(datePH(r.submitted_at))}, ${esc(timePH(r.submitted_at))}.</p>` : ''}</div>
+    <button class="primary" id="d_again">Start another visit</button>
+    ${S.role==='supervisor' ? '' : `<a class="btn full" href="/hq/">Back to ${isSelf() ? 'Partner Portal' : 'HQ'}</a>`}`);
+  $('d_again').onclick = async () => { V = null; S.step = 'pick'; $('view').innerHTML = '<p class="empty">Loading…</p>'; await loadLast(); render() };
+}
+
+function startTick(fn){ stopTick(); tick = setInterval(() => { if(!document.hidden) fn() }, 1000) }
+function stopTick(){ clearInterval(tick); tick = null }
+
+// ---------- live camera ----------
+// getUserMedia with a live preview and a Capture button. If the phone blocks it, fall back to the phone's own
+// camera (file input with capture). Returns {blob, url, at} with the exact capture time, or null if cancelled.
+function takePhoto(facing, title){
+  return new Promise(resolve => {
+    let stream = null, shot = null;
+    const box = document.createElement('div'); box.id = 'cam'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label', title);
+    document.body.appendChild(box); document.body.style.overflow = 'hidden';
+    const stop = () => { if(stream) stream.getTracks().forEach(t => t.stop()); stream = null };
+    const close = val => { stop(); box.remove(); document.body.style.overflow = ''; if(!val && shot) URL.revokeObjectURL(shot.url); resolve(val) };
+    const head = `<div class="top"><span>${esc(title)}</span><button class="btn" data-x>Cancel</button></div>`;
+    const bindX = () => box.querySelector('[data-x]').onclick = () => close(null);
+    const review = () => {
+      box.innerHTML = `${head}<div class="stage"><img src="${esc(shot.url)}" alt="${esc(title)}"><span class="stamp">Taken ${esc(timePH(shot.at))}</span></div>
+        <div class="bar"><button class="btn" data-re>Retake</button><button class="primary" style="width:auto;min-width:140px" data-use>Use photo</button></div>`;
+      bindX();
+      box.querySelector('[data-re]').onclick = () => { URL.revokeObjectURL(shot.url); shot = null; live() };
+      box.querySelector('[data-use]').onclick = () => close(shot);
+    };
+    const fallback = why => {
+      stop();
+      box.innerHTML = `${head}<div class="stage"><div class="msg"><p>${esc(why)}</p>
+          <label class="primary" for="cam_in">${icon('camera',20)} Open camera</label>
+          <input id="cam_in" type="file" accept="image/jpeg" capture="${facing==='user' ? 'user' : 'environment'}" hidden>
+          <div id="cam_err"></div></div></div>`;
+      bindX();
+      $('cam_in').onchange = async e => {
+        const f = e.target.files && e.target.files[0]; if(!f) return;
+        const at = new Date().toISOString();
+        // a photo from the gallery is older than a few minutes; only a fresh camera photo is accepted
+        if(f.lastModified && Date.now() - f.lastModified > 5*60e3){ $('cam_err').innerHTML = '<div class="callout gap-m">That photo is old. Take a new photo with the camera.</div>'; e.target.value = ''; return }
+        try{ const img = await loadImg(f); const blob = await toJpeg(img, img.naturalWidth, img.naturalHeight); shot = {blob, url: URL.createObjectURL(blob), at}; review() }
+        catch(_){ $('cam_err').innerHTML = '<div class="callout gap-m">Couldn’t read that photo. Take it again.</div>'; e.target.value = '' }
+      };
+    };
+    const live = async () => {
+      if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return fallback('The live camera preview isn’t available on this phone. Tap Open camera to take the photo.');
+      box.innerHTML = `${head}<div class="stage"><p>Starting the camera…</p></div><div class="bar"></div>`; bindX();
+      try{ stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing}, width:{ideal:1280}, height:{ideal:960}}, audio:false}) }
+      catch(e){ return fallback(e && e.name==='NotAllowedError' ? 'Camera access is blocked for this page. Tap Open camera to use the phone camera, or allow the camera in the phone’s settings.' : 'Couldn’t start the live camera. Tap Open camera to take the photo.') }
+      if(!document.body.contains(box)){ stop(); return }
+      box.innerHTML = `${head}<div class="stage"><video playsinline autoplay muted class="${facing==='user' ? 'mirror' : ''}"></video></div>
+        <div class="bar"><button class="snap" data-snap aria-label="Capture"></button></div>`;
+      bindX();
+      const v = box.querySelector('video'); v.srcObject = stream;
+      try{ await v.play() }catch(_){}
+      box.querySelector('[data-snap]').onclick = async () => {
+        if(!v.videoWidth) return;
+        const at = new Date().toISOString();
+        try{ const blob = await toJpeg(v, v.videoWidth, v.videoHeight); stop(); shot = {blob, url: URL.createObjectURL(blob), at}; review() }
+        catch(_){ fallback('Couldn’t take the photo. Tap Open camera to try the phone camera.') }
+      };
+    };
+    live();
+  });
+}
+function loadImg(file){
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image();
+    i.onload = () => { URL.revokeObjectURL(u); res(i) }; i.onerror = () => { URL.revokeObjectURL(u); rej(new Error('image')) }; i.src = u });
+}
+// JPEG, at most 1024 px on the long side, quality 0.78 stepping down until it is 290 KB or less (the bucket takes 300 KB)
+async function toJpeg(src, w, h){
+  let scale = Math.min(1, 1024 / Math.max(w, h));
+  for(let round = 0; round < 4; round++){
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w*scale)); c.height = Math.max(1, Math.round(h*scale));
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    for(let q = 0.78; q >= 0.4; q -= 0.08){
+      const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+      if(!b) throw new Error('jpeg');
+      if(b.size <= MAX_KB*1024) return b;
+    }
+    scale *= 0.8;
+  }
+  throw new Error('too big');
+}
+
+// leaving mid-visit loses the photos on this page, so ask first
+window.addEventListener('beforeunload', e => { if(V && V.started_at && S.step!=='done'){ e.preventDefault(); e.returnValue = '' } });
+start().catch(() => renderSignin('Couldn’t reach the server. Check the internet and try again.'));
+</script>
+</body>
+</html>
