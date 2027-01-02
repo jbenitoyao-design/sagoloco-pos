@@ -204,6 +204,7 @@ textarea.msg{min-height:150px;resize:vertical}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px} .sheet-head h2{margin:0;font-size:var(--t-l)}
 .sheet .field input:not([type=checkbox]),.sheet .field select,.sheet textarea.msg{background:var(--surface);border-color:var(--line)}   /* same grey as the sheet would hide them */
 .sheet .field input:disabled,.sheet .field select:disabled{opacity:.7}
+#c_edit table.att td,#c_hist table.att td,.corrlist td{white-space:normal}   /* Corrections: long before/after values wrap on phones */
 .photos{display:flex;flex-wrap:wrap;gap:12px} .photos figure{width:160px;margin:0} .photos figcaption{margin-top:4px}
 .photos .frame{display:grid;place-items:center;height:213px;overflow:hidden;border-radius:var(--r-m);background:var(--surface-2)} .photos img{width:100%;height:100%;object-fit:cover}
 #pvBox{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--bg)}   /* look-only register */
@@ -576,6 +577,7 @@ const ICON = {
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   refresh:'<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/>',
   close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  correct:'<path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M12 8l4 4"/>',
   left:'<path d="M15 5l-7 7 7 7"/>',
   right:'<path d="M9 5l7 7-7 7"/>',
   up:'<path d="M12 20V5M5 12l7-7 7 7"/>',
@@ -586,13 +588,13 @@ function renderShell(){
   const hq = V.role==='hq';
   // HQ: Sales · Menu & prices · Stores & people. Franchisee: Sales · Crew (their own stores only).
   // Franchise Admin (11.27.2026): supply orders only
-  const tabs = hq ? [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['menu','Menu & prices'],['stores','Stores & people']]
+  const tabs = hq ? [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['menu','Menu & prices'],['stores','Stores & people'],['correct','Corrections']]
     : V.role==='admin' ? [['supplies','Supplies']] : [['sales','Sales'],['time','Attendance'],['supplies','Supplies'],['stores','Crew']];
   if(V.tab!=='account' && !tabs.some(t=>t[0]===V.tab)) V.tab = tabs[0][0];
   const title = V.tab==='account' ? 'My account' : (tabs.find(t=>t[0]===V.tab)||tabs[0])[1];
   const name = V.role==='franchisee' ? 'Partner Portal' : 'HQ';
   const sub = V.role==='franchisee' ? (V.stores.length===1 ? V.stores[0].name : V.stores.length + ' stores') : V.role==='admin' ? 'Supply orders' : 'All stores';
-  const short = {'Menu & prices':'Menu','Stores & people':'Stores','Attendance':'Time'};
+  const short = {'Menu & prices':'Menu','Stores & people':'Stores','Attendance':'Time','Corrections':'Correct'};
   const tabBtn = ([k,l]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab===k}" aria-label="${esc(l)}">${icon(k)}<span class="lg">${esc(l)}</span><span class="sm">${esc(short[l]||l)}</span></button>`;
   $('app').innerHTML = `<header class="top"><div class="toprow"><span class="logo"><img src="/hq/logo.png" alt="Sago Loco" width="118" height="36"></span>
       <div class="topname">${name}<small>${esc(sub)}</small></div>
@@ -604,7 +606,7 @@ function renderShell(){
   $('out').onclick = async () => { clearInterval(timer); await sb.auth.signOut(); renderSignin() };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if(V.tab===b.dataset.tab && V.tab==='stores'){ P.sel = null } V.tab = b.dataset.tab; renderShell() });
   $('acct').onclick = () => { V.tab = 'account'; renderShell() };
-  if(V.tab==='account') showAccount(); else if(V.tab==='menu') showMenu(); else if(V.tab==='supplies') showSupplies(); else if(V.tab==='stores') showStores(); else if(V.tab==='time') showTime(); else showSales();
+  if(V.tab==='account') showAccount(); else if(V.tab==='correct') showCorrections(); else if(V.tab==='menu') showMenu(); else if(V.tab==='supplies') showSupplies(); else if(V.tab==='stores') showStores(); else if(V.tab==='time') showTime(); else showSales();
 }
 // ---------- My account (B-33, v22, 12.07.2026) ----------
 // Logins are HQ-made (e.g. aft@sagoloco.com, not a real inbox), so the person types where reports go,
@@ -2314,6 +2316,165 @@ function supItemForm(it){
     } else if(r.error || !r.data.length) throw new Error(r.error && /fetch|network/i.test(r.error.message||'') ? NET : 'Couldn’t remove it. Only HQ can change the price list.');
     await loadSupplies().catch(()=>{}); closeEditor(); SUP.msg = msg; drawSupplies();
   }, true);
+}
+
+// ---------- Corrections (HQ only): fix a closed shift's cash or times. Needs database v35, which lets only HQ change
+// counted cash, starting cash, opening time and closing time of a closed shift, and logs every change in shift_corrections.
+// Nobody can reopen a closed shift. There is no reason field in v35, so none is asked here.
+const CORR_FIELDS = [['start_cash','Starting cash','cash'],['counted_cash','Counted cash','cash'],['opened_at','Opened','time'],['closed_at','Closed','time']];
+const COR = {store:'', date:'', shifts:null, err:'', sel:null, cashSales:0, hist:null, histErr:'', draft:null, confirm:false, msg:''};
+const corrLocal = iso => new Date(Date.parse(iso) + 8*36e5).toISOString().slice(0,16);          // Manila wall time for datetime-local
+const corrIso = v => new Date(v + ':00+08:00').toISOString();
+const corrWhen = iso => fmtD(dateOf(iso), {weekday:'short', month:'short', day:'numeric'}) + ' ' + timePH(iso);
+const corrShow = (k, v) => v == null || v === '' ? '—' : CORR_FIELDS.find(f => f[0]===k)[2]==='cash' ? peso(Number(v)) : corrWhen(v);
+const corrMissing = e => !!e && (['42P01','PGRST205','PGRST202'].includes(e.code) || /shift_corrections|schema cache|does not exist/i.test(e.message||''));
+function corrProblem(e){
+  const m = (e && e.message) || '';
+  if(/fetch|network|Failed to fetch|timeout/i.test(m)) return 'No internet, or the server didn’t answer. Nothing was changed. Try again.';
+  if(/permission denied|row-level security/i.test(m) || (e && e.code==='42501')) return 'This login isn’t allowed to correct shifts. Only HQ can.';
+  if(/reopened/i.test(m)) return 'A closed shift can’t be reopened. Nothing was changed.';
+  if(/remove the counted cash/i.test(m)) return 'Counted cash can’t be cleared. Nothing was changed.';
+  if(/negative/i.test(m)) return 'Cash amounts can’t be negative. Nothing was changed.';
+  if(/before opening/i.test(m)) return 'Closing time can’t be before opening time. Nothing was changed.';
+  if(/already closed|Only HQ/i.test(m)) return 'The database refused this change. Corrections need the database update (v35) to be live, and only HQ can make them. Nothing was changed.';
+  if(corrMissing(e)) return 'Corrections aren’t switched on yet: the database update (v35) isn’t live. Nothing was changed.';
+  return 'Couldn’t save the correction. Nothing was changed. Try again; if it keeps happening, ask for help.';
+}
+const corrDiff = (counted, start) => counted == null || counted === '' ? null : Math.round((Number(counted) - (Number(start) + COR.cashSales))*100)/100;
+const corrDiffTxt = d => d == null ? 'Not counted' : Math.abs(d) < 0.01 ? 'Balanced' : (d > 0 ? 'Over ' : 'Short ') + peso(Math.abs(d));
+
+async function showCorrections(){
+  if(V.role!=='hq' || !$('view')) return;
+  if(!COR.store) COR.store = (V.stores[0]||{}).id || '';
+  if(!COR.date) COR.date = phDate();
+  drawCorrections();
+  if(COR.shifts === null && COR.store) await findCorrShifts();
+}
+async function findCorrShifts(){
+  COR.err = ''; COR.sel = null; COR.confirm = false; COR.shifts = [];
+  drawCorrections();
+  const r = await sb.from('shifts').select('id,store_id,crew_id,opened_at,start_cash,closed_at,counted_cash')
+    .eq('store_id', COR.store).gte('opened_at', COR.date+'T00:00:00+08:00').lt('opened_at', addDays(COR.date,1)+'T00:00:00+08:00')
+    .not('closed_at', 'is', null).order('opened_at');
+  if(r.error){ COR.shifts = null; COR.err = /fetch|network/i.test(r.error.message||'') ? 'Couldn’t load the shifts. Check the internet, then try again.' : 'Couldn’t load the shifts. Try again.'; }
+  else COR.shifts = r.data || [];
+  drawCorrections();
+}
+async function pickCorrShift(id){
+  const sh = (COR.shifts||[]).find(x => x.id===id); if(!sh) return;
+  COR.sel = sh; COR.confirm = false; COR.msg = ''; COR.hist = null; COR.histErr = ''; COR.cashSales = 0;
+  COR.draft = {start_cash: String(Number(sh.start_cash)), counted_cash: sh.counted_cash==null ? '' : String(Number(sh.counted_cash)), opened_at: corrLocal(sh.opened_at), closed_at: corrLocal(sh.closed_at)};
+  drawCorrections();
+  const [s, h] = await Promise.all([
+    sb.from('sales').select('total,pay,voided_at').eq('shift_id', id),
+    sb.from('shift_corrections').select('id,old_values,new_values,corrected_at').eq('shift_id', id).order('corrected_at', {ascending:false})
+  ]);
+  if(COR.sel !== sh) return;
+  if(s.error){ COR.sel = null; COR.err = 'Couldn’t load this shift’s sales, so the cash difference can’t be worked out. Try again.'; drawCorrections(); return }
+  COR.cashSales = (s.data||[]).filter(x => !x.voided_at && x.pay==='cash').reduce((a,x) => a + Number(x.total), 0);
+  if(h.error) COR.histErr = corrMissing(h.error) ? 'Correction history isn’t available yet: the database update (v35) isn’t live.'
+    : /permission denied/i.test(h.error.message||'') ? 'This login can’t see correction history.' : 'Couldn’t load the correction history. Try again.';
+  else COR.hist = h.data || [];
+  drawCorrections();
+}
+// returns the changed fields, or throws a plain-English problem
+function corrChanges(){
+  const sh = COR.sel, d = COR.draft, out = {};
+  const amt = (v, name) => { const s = String(v).trim().replace(/,/g,''); if(!/^\d+(\.\d{1,2})?$/.test(s) || Number(s) > 100000) throw new Error('Check ' + name + '. Type a plain amount up to ₱100,000.'); return Math.round(Number(s)*100)/100 };
+  const start = amt(d.start_cash, 'starting cash');
+  if(String(d.counted_cash).trim()==='' ) throw new Error('Type the counted cash. It can’t be left empty.');
+  const counted = amt(d.counted_cash, 'counted cash');
+  if(!d.opened_at || !d.closed_at) throw new Error('Type both the opening and closing time.');
+  const op = corrIso(d.opened_at.slice(0,16)), cl = corrIso(d.closed_at.slice(0,16));
+  if(Date.parse(cl) < Date.parse(op)) throw new Error('Closing time can’t be before opening time.');
+  if(start !== Number(sh.start_cash)) out.start_cash = start;
+  if(sh.counted_cash == null || counted !== Number(sh.counted_cash)) out.counted_cash = counted;
+  if(d.opened_at.slice(0,16) !== corrLocal(sh.opened_at)) out.opened_at = op;   // minute precision, as the input shows it
+  if(d.closed_at.slice(0,16) !== corrLocal(sh.closed_at)) out.closed_at = cl;
+  if(!Object.keys(out).length) throw new Error('Nothing is changed yet.');
+  return out;
+}
+function drawCorrections(){
+  const el = $('view'); if(!el || V.tab!=='correct' || V.role!=='hq') return;
+  const sh = COR.sel;
+  const list = COR.shifts;
+  el.innerHTML = `<div class="grid">
+    <div class="card span12"><h2>Correct a closed shift</h2>
+      <p class="muted">HQ only. Fix the starting cash, counted cash, opening time or closing time of a shift that is already closed. Every correction is saved in the history below and can’t be deleted. A closed shift can’t be reopened.</p>
+      <div class="btnrow" style="align-items:end">
+        <div class="field"><label for="c_store">Store</label><select id="c_store">${V.stores.map(s => `<option value="${esc(s.id)}" ${s.id===COR.store?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="c_date">Date opened</label><input id="c_date" type="date" value="${esc(COR.date)}"></div>
+        <div class="field"><button class="primary" id="c_find">Find closed shifts</button></div>
+      </div>
+      ${COR.err ? `<div class="callout" role="alert">${esc(COR.err)}</div>` : ''}
+      ${list === null ? (COR.err ? '' : '<p class="muted">Loading shifts…</p>') : !list.length ? '<p class="muted">No closed shifts opened at this store on this date.</p>'
+        : `<div class="tablewrap corrlist"><table class="tx att"><thead><tr><th>Shift</th><th>Opened by</th><th class="r">Starting cash</th><th class="r">Counted</th><th></th></tr></thead><tbody>
+          ${list.map(x => `<tr><td class="num">${esc(corrWhen(x.opened_at))} – ${esc(timePH(x.closed_at))}</td><td>${esc(V.crew[x.crew_id]||'—')}</td><td class="r num">${peso(Number(x.start_cash))}</td><td class="r num">${x.counted_cash==null?'—':peso(Number(x.counted_cash))}</td>
+            <td><button class="btn" data-corr="${esc(x.id)}">${sh && sh.id===x.id ? 'Selected' : 'Correct'}</button></td></tr>`).join('')}</tbody></table></div>`}
+    </div>
+    ${sh ? corrEditor(sh) : ''}
+  </div>`;
+  $('c_find').onclick = () => { COR.store = $('c_store').value; COR.date = $('c_date').value || phDate(); COR.msg = ''; findCorrShifts() };
+  el.querySelectorAll('[data-corr]').forEach(b => b.onclick = () => pickCorrShift(b.dataset.corr));
+  if(sh) bindCorrEditor();
+}
+function corrEditor(sh){
+  const d = COR.draft;
+  const field = ([k, label, kind]) => `<div class="field"><label for="c_${k}">${label}</label>
+      <input id="c_${k}" ${kind==='cash' ? 'inputmode="decimal" autocomplete="off"' : 'type="datetime-local"'} value="${esc(d[k])}" ${COR.confirm?'disabled':''}>
+      <small>Now: ${esc(corrShow(k, sh[k]))}</small></div>`;
+  let body = '';
+  if(COR.confirm){
+    const ch = COR.pending, after = k => k in ch ? ch[k] : sh[k];
+    const row = ([k, label]) => `<tr><td>${label}</td><td class="num">${esc(corrShow(k, sh[k]))}</td><td class="num">${k in ch ? '<b>' + esc(corrShow(k, ch[k])) + '</b>' : '<span class="muted">No change</span>'}</td></tr>`;
+    body = `<h3>Check before saving</h3>
+      <div class="tablewrap"><table class="tx att"><thead><tr><th></th><th>Before</th><th>After</th></tr></thead><tbody>
+        ${CORR_FIELDS.map(row).join('')}
+        <tr><td>Expected cash</td><td class="num">${peso(Number(sh.start_cash) + COR.cashSales)}</td><td class="num">${peso(Number(after('start_cash')) + COR.cashSales)}</td></tr>
+        <tr><td>Drawer (counted − expected)</td><td>${esc(corrDiffTxt(corrDiff(sh.counted_cash, sh.start_cash)))}</td><td><b>${esc(corrDiffTxt(corrDiff(after('counted_cash'), after('start_cash'))))}</b></td></tr>
+      </tbody></table></div>
+      <p class="muted">Expected cash = starting cash + cash sales of this shift (${peso(COR.cashSales)}).</p>
+      <div class="btnrow"><button class="btn" id="c_back">Back</button><button class="primary" id="c_save">Save correction</button></div>`;
+  } else {
+    body = `<div class="btnrow">${CORR_FIELDS.map(field).join('')}</div>
+      <p class="muted">Times are Manila time. Drawer now: <b>${esc(corrDiffTxt(corrDiff(sh.counted_cash, sh.start_cash)))}</b> (expected ${peso(Number(sh.start_cash) + COR.cashSales)}).</p>
+      <div id="c_err"></div>
+      <div class="btnrow"><button class="primary" id="c_review">Review changes</button></div>`;
+  }
+  const hist = COR.histErr ? `<div class="callout" role="alert">${esc(COR.histErr)}</div>`
+    : COR.hist === null ? '<p class="muted">Loading history…</p>'
+    : !COR.hist.length ? '<p class="muted">No corrections yet for this shift.</p>'
+    : `<div class="tablewrap"><table class="tx att"><thead><tr><th>When (server time)</th><th>What changed</th></tr></thead><tbody>
+      ${COR.hist.map(h => { const o = h.old_values||{}, n = h.new_values||{};
+        const bits = CORR_FIELDS.filter(([k, , kind]) => kind==='cash' ? Number(o[k]) !== Number(n[k]) || (o[k]==null) !== (n[k]==null) : Date.parse(o[k]) !== Date.parse(n[k]))
+          .map(([k, label]) => esc(label) + ': ' + esc(corrShow(k, o[k])) + ' → ' + esc(corrShow(k, n[k])));
+        return `<tr><td class="num">${esc(corrWhen(h.corrected_at))}</td><td>${bits.join('<br>') || '—'}</td></tr>` }).join('')}</tbody></table></div>`;
+  return `<div class="card span12" id="c_edit"><div class="sec"><h2>${esc(storeName(sh.store_id))} · ${esc(corrWhen(sh.opened_at))}</h2><span class="muted">Opened by ${esc(V.crew[sh.crew_id]||'—')}</span></div>
+      ${COR.msg ? `<div class="okmsg">${esc(COR.msg)}</div>` : ''}${body}</div>
+    <div class="card span12" id="c_hist"><h2>Correction history</h2>${hist}</div>`;
+}
+function bindCorrEditor(){
+  if(!COR.confirm){
+    CORR_FIELDS.forEach(([k]) => { $('c_'+k).oninput = e => { COR.draft[k] = e.target.value } });
+    $('c_review').onclick = () => { try{ COR.pending = corrChanges(); COR.confirm = true; COR.msg = ''; drawCorrections(); intoView($('c_edit')) }catch(e){ $('c_err').innerHTML = `<div class="callout" role="alert">${esc(e.message)}</div>` } };
+    return;
+  }
+  $('c_back').onclick = () => { COR.confirm = false; drawCorrections() };
+  const btn = $('c_save');
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Saving…';
+    const sh = COR.sel, ch = COR.pending;
+    const r = await sb.from('shifts').update(ch).eq('id', sh.id).not('closed_at', 'is', null).select('id,start_cash,counted_cash,opened_at,closed_at');
+    if(r.error || !r.data || !r.data.length){
+      COR.confirm = false; drawCorrections();
+      $('c_err').innerHTML = `<div class="callout" role="alert">${esc(r.error ? corrProblem(r.error) : 'Nothing was changed. The database didn’t allow this correction. It needs the database update (v35) to be live, and only HQ can correct a closed shift.')}</div>`;
+      intoView($('c_err')); return;
+    }
+    const saved = r.data[0];
+    const list = COR.shifts || [], i = list.findIndex(x => x.id===sh.id); if(i >= 0) list[i] = Object.assign({}, list[i], saved);
+    await pickCorrShift(sh.id);
+    COR.msg = 'Correction saved and added to the history.'; drawCorrections();
+  };
 }
 
 // ---- sheets: forms, confirmations, results (reuse the menu editor's sheet) ----
