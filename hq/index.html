@@ -460,20 +460,33 @@ async function loadAlerts(){
     const cut = new Date(Date.now() - STALE_HOURS*3600e3).toISOString();
     const [r, d, mail] = await Promise.all([
       sb.from('shifts').select('id,store_id,opened_at').is('closed_at', null).order('opened_at'),
-      sb.from('devices').select('store_id,last_seen').order('last_seen', {ascending:false}),
+      sb.from('devices').select('store_id,last_seen,outbox_n,failed_n').order('last_seen', {ascending:false}),
       V.role==='hq' ? reportHealth() : '']);
     if(r.error || !$('alerts')) return;
     const name = id => (V.stores.find(s=>s.id===id)||{name:'A store'}).name;
     const when = t => new Date(t).toLocaleString('en-PH', {timeZone:'Asia/Manila', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
     const ago = t => { const m = Math.floor((Date.now() - Date.parse(t))/6e4), h = Math.floor(m/60); return h >= 48 ? Math.floor(h/24) + ' days' : h >= 1 ? h + (h===1 ? ' hour' : ' hours') : m + ' min' };
-    const seen = {}; (d.data||[]).forEach(x => { if(!seen[x.store_id]) seen[x.store_id] = x.last_seen });
+    const seen = {}, devInfo = {};
+    (d.data||[]).forEach(x => {
+      if(x.last_seen && !isNaN(Date.parse(x.last_seen)) && (!seen[x.store_id] || x.last_seen > seen[x.store_id])) seen[x.store_id] = x.last_seen;
+      const di = devInfo[x.store_id] = devInfo[x.store_id] || {outbox:0, failed:0};
+      di.outbox += Number(x.outbox_n || 0); di.failed += Number(x.failed_n || 0);
+    });
     const hadSeen = !!V.seen; V.seen = seen;
+    const openByStore = {}; r.data.forEach(s => { if(!openByStore[s.store_id]) openByStore[s.store_id] = s });
+    const noCheckin = new Set(r.data.filter(s => !seen[s.store_id]).map(s => s.store_id));
     const silent = new Set(r.data.filter(s => seen[s.store_id] && Date.now() - Date.parse(seen[s.store_id]) >= SILENT_MIN*6e4).map(s => s.store_id));
-    const quiet = [...silent].map(id => `<div class="callout" role="alert"><b>${esc(name(id))}: tablet hasn’t synced since ${when(seen[id])}</b> (${ago(seen[id])} ago).
-      Its internet is probably down. The tablet keeps selling and saves every sale; they show here once it reconnects. If it stays like this, ask the store to check the Wi-Fi or data.</div>`);
-    const old = r.data.filter(s => s.opened_at < cut && !silent.has(s.store_id)).map(s => `<div class="callout" role="alert"><b>${esc(name(s.store_id))}: shift still open since ${when(s.opened_at)}</b> (${ago(s.opened_at)}).
-      Sales keep landing on that old shift until it is closed. Ask the store to close it on the tablet: gear button → Close shift.</div>`);
-    $('alerts').innerHTML = mail + quiet.concat(old).join('');
+    const neverSeen = [...noCheckin].map(id => `<div class="callout" role="alert"><b>${esc(name(id))}: tablet has not checked in</b> (shift open since ${when(openByStore[id].opened_at)}).
+      The tablet may be offline, on an old version, or unable to connect. Sales stay on the tablet until it reconnects, and a shift close won’t show here until then.</div>`);
+    const quiet = [...silent].map(id => {
+      const di = devInfo[id] || {outbox:0, failed:0};
+      const waitTxt = di.outbox > 0 ? ' · ' + di.outbox + ' waiting on tablet' : '';
+      return `<div class="callout" role="alert"><b>${esc(name(id))}: tablet is offline — hasn’t checked in since ${when(seen[id])}</b> (${ago(seen[id])} ago${waitTxt}).
+      Its internet is probably down. The tablet keeps selling and saves every sale; they show here once it reconnects. If it stays like this, ask the store to check the Wi-Fi or data.</div>`;
+    });
+    const old = r.data.filter(s => s.opened_at < cut && !noCheckin.has(s.store_id) && !silent.has(s.store_id)).map(s => `<div class="callout" role="alert"><b>${esc(name(s.store_id))}: shift still open since ${when(s.opened_at)}</b> (${ago(s.opened_at)}).
+      The tablet is online, so the crew likely hasn’t tapped Close shift yet (Time out does not close the shift). Ask the store to close it on the tablet: gear button → Close shift.</div>`);
+    $('alerts').innerHTML = mail + neverSeen.concat(quiet, old).join('');
     if($('mailfix')) $('mailfix').onclick = resendFailed;
     if(!hadSeen && V.R && V.R.live && !V.loading && !(V.data||[]).length && $('body')) renderBody();   // add the check-in line to an empty day
   }catch(_){ /* the warning is a helper; sales still show without it */ }
@@ -1067,13 +1080,22 @@ async function loadTime(){
     if(T.store!=='all') nq = nq.eq('store_id', T.store);
     const nr = await nq; T.notes = {};
     (nr.error ? [] : nr.data).forEach(n => T.notes[n.crew_id + '|' + n.day + '|' + n.store_id] = n);
+    // best-effort closed shifts for the date range so a past day with no time-out counts up to shift close
+    let sq = sb.from('shifts').select('store_id,opened_at,closed_at')
+      .gte('opened_at', T.from+'T00:00:00+08:00').lt('opened_at', addDays(T.to,1)+'T00:00:00+08:00').not('closed_at','is',null);
+    if(T.store!=='all') sq = sq.eq('store_id', T.store);
+    const sr = await sq, shiftClose = {};
+    (sr.error ? [] : sr.data||[]).forEach(sh => {
+      const k = sh.store_id + '|' + dateOf(sh.opened_at);
+      if(!shiftClose[k] || sh.closed_at > shiftClose[k]) shiftClose[k] = sh.closed_at;
+    });
     if(seq !== T.seq) return;
-    T.rows = attendanceDays(out); drawTime();
+    T.rows = attendanceDays(out, shiftClose); drawTime();
   }catch(e){ if(seq === T.seq) failBox($('body'), 'attendance', () => loadTime(), e) }
   finally{ if(seq === T.seq && $('body')) $('body').classList.remove('skel') }
 }
 // one row per person per day: first time-in, break, last time-out, hours worked (break taken out)
-function attendanceDays(logs){
+function attendanceDays(logs, shiftClose){
   const days = {};
   logs.forEach(l => {
     const k = l.crew_id + '|' + dateOf(l.at) + '|' + l.store_id;
@@ -1090,9 +1112,23 @@ function attendanceDays(logs){
     if(!d.in) d.flags.add('No time-in');
     if(!d.out) d.flags.add(d.date===phDate() ? 'Still on shift' : 'No time-out');
     if(d.bstart && !d.bend) d.flags.add('Break not ended');
-    const brk = d.bstart && d.bend ? Date.parse(d.bend) - Date.parse(d.bstart) : 0;
+    let endMs = d.out ? Date.parse(d.out) : NaN;
+    d.estimated = false;
+    if(d.in && !d.out){
+      d.estimated = true;
+      if(d.date === phDate()){
+        endMs = Date.now();
+      } else {
+        const sc = shiftClose && shiftClose[d.store + '|' + d.date];
+        const scMs = sc ? Date.parse(sc) : NaN;
+        const eodMs = Math.min(Date.now(), Date.parse(d.date + 'T23:59:59+08:00'));
+        endMs = (!isNaN(scMs) && scMs > Date.parse(d.in)) ? scMs : eodMs;
+      }
+    }
+    const brk = d.bstart && d.bend ? Date.parse(d.bend) - Date.parse(d.bstart)
+      : (d.bstart && !d.bend && !isNaN(endMs) ? Math.max(0, endMs - Date.parse(d.bstart)) : 0);
     d.breakMin = Math.round(brk/6e4);
-    d.hours = d.in && d.out ? hrs(Date.parse(d.out) - Date.parse(d.in) - brk) : 0;
+    d.hours = d.in && !isNaN(endMs) ? hrs(endMs - Date.parse(d.in) - brk) : 0;
     d.flags = [...d.flags];
     return d;
   }).sort((a,b) => a.date===b.date ? (V.crew[a.crew]||'').localeCompare(V.crew[b.crew]||'') : b.date.localeCompare(a.date));
@@ -1104,14 +1140,14 @@ function drawTime(){
   const label = T.from===T.to ? fmtD(T.from,{weekday:'long', month:'short', day:'numeric', year:'numeric'}) : fmtD(T.from) + ' – ' + fmtD(T.to,{month:'short', day:'numeric', year:'numeric'});
   const people = Object.entries(per).sort((a,b)=>(V.crew[a[0]]||'').localeCompare(V.crew[b[0]]||''));
   $('body').innerHTML = `<div class="grid">
-    <div class="card span12"><div class="sec"><h2>Summary · ${esc(label)}</h2><span class="muted">Hours = time-in to time-out, minus the break</span></div>
+    <div class="card span12"><div class="sec"><h2>Summary · ${esc(label)}</h2><span class="muted">Hours = time-in to time-out, minus the break (~ = no time-out yet, counted to shift close or now)</span></div>
       ${people.length ? `<div class="tablewrap"><table><thead><tr><th>Name</th><th class="r">Days</th><th class="r">Hours</th><th class="r">Needs checking</th></tr></thead><tbody>
       ${people.map(([c,p])=>`<tr><td>${esc(V.crew[c]||'—')}</td><td class="r num">${p.days}</td><td class="r num">${p.hours.toFixed(2)}</td><td class="r num">${p.flags?`<span class="tag warn">${p.flags}</span>`:'—'}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="empty">No time-ins in these dates.</p>'}</div>
     ${rows.length ? `<div class="card span12"><h2>Daily records</h2><div class="tablewrap"><table class="tx att"><thead><tr><th>Date</th><th>Name</th>${allStores?'<th>Store</th>':''}<th>In</th><th>Break</th><th>Out</th><th class="r">Hours</th><th>Needs checking</th><th>Selfies</th><th style="min-width:200px">Notes</th></tr></thead><tbody>
       ${rows.map((d,i)=>`<tr><td class="num">${esc(fmtD(d.date,{weekday:'short', month:'short', day:'numeric'}))}</td><td>${esc(V.crew[d.crew]||'—')}</td>${allStores?`<td>${esc(storeName(d.store))}</td>`:''}
         <td class="num">${clock(d.in)}</td><td class="num">${d.bstart?clock(d.bstart)+' – '+clock(d.bend)+(d.bend?` <span class="muted">(${d.breakMin} min)</span>`:''):'—'}</td><td class="num">${clock(d.out)}</td>
-        <td class="r num">${d.hours?d.hours.toFixed(2):'—'}</td><td>${d.flags.map(f=>`<span class="tag ${f==='Still on shift'?'':'warn'}">${esc(f)}</span>`).join('')}</td>
+        <td class="r num">${d.hours?(d.estimated?'~':'')+d.hours.toFixed(2):'—'}</td><td>${d.flags.map(f=>`<span class="tag ${f==='Still on shift'?'':'warn'}">${esc(f)}</span>`).join('')}</td>
         <td>${d.photos.length?`<button class="linkbtn" data-ph="${i}">View ${d.photos.length}</button>`:'<span class="muted">—</span>'}</td>
         <td class="note">${noteCell(d, i)}</td></tr>`).join('')}
       </tbody></table></div><p class="gap-s muted">Times come from our server, not the tablet’s clock, unless a tag says otherwise. Selfies are kept for 90 days. Notes don’t change the hours.</p></div>` : ''}
@@ -1838,14 +1874,16 @@ async function showStores(){
 // green = checked in within 15 min with nothing waiting; grey = quiet with nothing waiting (closed or tablet off: nothing at risk)
 function andonOf(devs){
   if(!devs.length) return {c:'', t:'No tablet check-in yet'};
-  const quiet = d => Date.now() - Date.parse(d.last_seen) > 15*6e4;
+  const hasSeen = d => !!(d && d.last_seen && !isNaN(Date.parse(d.last_seen)));
+  const quiet = d => !hasSeen(d) || Date.now() - Date.parse(d.last_seen) > 15*6e4;
   if(devs.some(d => d.failed_n > 0)) return {c:'bad', t:'Sales couldn’t sync · see Tablet check-in'};
   if(devs.some(d => d.outbox_n > 0 && quiet(d))) return {c:'bad', t:'Sales waiting on a tablet that went quiet'};
   if(devs.some(d => d.outbox_n > 0)) return {c:'wait', t:'Sales waiting to send'};
   if(devs.some(d => !quiet(d))) return {c:'ok', t:'All synced'};
+  if(devs.every(d => !hasSeen(d))) return {c:'', t:'No tablet check-in yet'};
   return {c:'', t:'Quiet · tablet off or store closed'};
 }
-const storeDevs = id => (P.devices||[]).filter(d=>d.store_id===id).sort((a,b)=>b.last_seen.localeCompare(a.last_seen));
+const storeDevs = id => (P.devices||[]).filter(d=>d.store_id===id).sort((a,b)=>(b.last_seen||'').localeCompare(a.last_seen||''));
 const andonDot = a => `<i class="andon ${a.c}" title="${esc(a.t)}" aria-label="${esc(a.t)}" role="img"></i>`;
 const wideStores = () => innerWidth >= 900 && P.stores.length > 0;
 function drawStores(){
@@ -1905,12 +1943,15 @@ function renderStore(el){
       <button class="btn" id="addFr">+ Add franchisee</button></div>`;
 
   // tablet check-in (v14): which app version the counter tablet runs, and when it last checked in
-  const allDevs = storeDevs(s.id), recent = allDevs.filter(d => Date.now() - Date.parse(d.last_seen) < 7*864e5);
+  const seenMs = d => d && d.last_seen ? Date.parse(d.last_seen) : NaN;
+  const allDevs = storeDevs(s.id), recent = allDevs.filter(d => { const t = seenMs(d); return !isNaN(t) && Date.now() - t < 7*864e5 });
   const devs = recent.length ? recent : allDevs.slice(0,1), hiddenDevs = allDevs.length - devs.length, light = andonOf(devs);
-  const devRow = d => { const mins = Math.round((Date.now() - Date.parse(d.last_seen))/6e4), old = P.latest && d.app_version !== P.latest;
+  const devRow = d => {
+    const t = seenMs(d), mins = isNaN(t) ? NaN : Math.round((Date.now() - t)/6e4), old = P.latest && d.app_version !== P.latest;
+    const seenTxt = isNaN(t) ? 'Never checked in' : mins < 2 ? 'Checked in just now' : mins < 60 ? 'Checked in ' + mins + ' min ago' : 'Last checked in ' + when(d.last_seen);
     return `<div class="row"><span class="l">${devs.length>1 ? 'Tablet ' + esc(d.device_id.slice(-4).toUpperCase()) : 'Tablet'}</span><span class="r">App ${esc(d.app_version||'?')}
       ${old ? '<span class="tag warn">Old version · reopen the app</span>' : P.latest ? '<span class="tag good">Latest</span>' : ''}<br>
-      <span class="muted">${mins < 2 ? 'Checked in just now' : mins < 60 ? 'Checked in ' + mins + ' min ago' : 'Last checked in ' + when(d.last_seen)}${d.outbox_n ? ' · ' + d.outbox_n + ' waiting to sync' : ''}${d.failed_n ? ' · <b>' + d.failed_n + ' couldn’t sync</b>' : ''}</span>${d.last_error ? '<br><span class="muted">Latest problem: ' + esc(d.last_error) + '</span>' : ''}</span></div>`;
+      <span class="muted">${seenTxt}${d.outbox_n ? ' · ' + d.outbox_n + ' waiting to sync' : ''}${d.failed_n ? ' · <b>' + d.failed_n + ' couldn’t sync</b>' : ''}</span>${d.last_error ? '<br><span class="muted">Latest problem: ' + esc(d.last_error) + '</span>' : ''}</span></div>`;
   };
   const devCard = `<div class="card" id="store-devices"><h2>Tablet check-in</h2>${devs.length ? `<p>${andonDot(light)}<b>${esc(light.t)}</b></p>` + devs.slice(0,3).map(devRow).join('') + (hiddenDevs ? `<p class="gap-s muted">${hiddenDevs} older tablet${hiddenDevs>1?'s':''} not shown (no check-in for 7+ days).</p>` : '') : '<p class="muted">No check-in yet. The tablet reports every 5 minutes while it’s online with the latest app.</p>'}</div>`;
   const tabCard = !hq ? '' : `<div class="card" id="store-tablet"><h2>Store tablet</h2>
